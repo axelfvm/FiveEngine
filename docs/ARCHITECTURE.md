@@ -133,7 +133,7 @@ output is muted: audible quality is not validated by the smoke test.
 These systems are integrated, but full subsystem parity is still pending:
 normal/specular texture maps, skeletal animation graphs, particle drawing,
 precipitation rendering, cascaded/local-light shadows, water refraction,
-general rigid-body/vehicle physics, serialized multi-material scenes, script
+general rigid-body/vehicle physics, cooked skeletal assets, script
 bindings and remote deployment/control. Private migration material remains
 ignored and excluded from compilation. Existing format-specific or gameplay
 adapters are not public engine functionality simply because a private copy
@@ -143,3 +143,5 @@ Physical Vita performance, audio quality and long-session memory behavior
 remain unverified. Emulator FPS is not a physical Vita benchmark.
 
 Contracts and examples for the migrated render features: [RENDERING.md](RENDERING.md).
+File-driven projects, static multi-material scenes, prefabs and the asset
+pipeline are implemented; see [PROJETOS-CENAS.md](PROJETOS-CENAS.md).

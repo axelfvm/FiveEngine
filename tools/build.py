@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import zipfile
+import argparse
 
 ROOT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get('VITASDK', ROOT.parent / 'Tools/vitasdk'))
@@ -20,16 +21,33 @@ def run(name, *args):
     subprocess.run([str(SDK/'bin'/(name+suffix)), *map(str,args)], cwd=ROOT, env=env, check=True)
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project',type=Path,help='Authored JSON project with an application entry')
+    args=parser.parse_args()
     from build_shaders import verify
     from import_obj import convert
     verify()
     if not (SDK/'arm-vita-eabi/include/vita2d.h').is_file():
         raise SystemExit('Set VITASDK to a VitaSDK installation containing libvita2d.')
     OUT.mkdir(exist_ok=True)
-    plane=OUT/'plane.f5m';plane.write_bytes(convert(ROOT/'examples/plane.obj'))
-    assert plane.stat().st_size==156,'Update sample cell descriptor after changing geometry'
+    entry=ROOT/'examples/sandbox.c';title='FiveEngine Sandbox';title_id='FIVEN0001';version='00.02';package_assets={};app_flags=[]
+    if args.project:
+        from cook_project import cook
+        cooked,project=cook(args.project,OUT/'content');application=project.get('application',{})
+        base=args.project.resolve().parent;entry=(base/application.get('entry','main.c')).resolve()
+        if not entry.is_relative_to(base) or not entry.is_file():raise ValueError('Application entry must be inside the project directory')
+        title=application.get('title','FiveEngine Project');title_id=application.get('title_id','FIVEN0001');version=application.get('version','00.01')
+        app_flags=['-DFIVE_PROJECT_FPS='+str(project.get('fps',60))]
+        import re
+        if not re.fullmatch(r'[A-Z0-9]{9}',title_id) or not re.fullmatch(r'\d{2}\.\d{2}',version):raise ValueError('Invalid title id/version')
+        package_assets={name:OUT/'content'/name for name in cooked['files']}
+    else:
+        plane=OUT/'plane.f5m';plane.write_bytes(convert(ROOT/'examples/plane.obj'))
+        assert plane.stat().st_size==156,'Update sample cell descriptor after changing geometry'
+        package_assets={'models/plane.f5m':plane}
+    package_assets.update({'licenses/FiveEngine.txt':ROOT/'LICENSE','licenses/libvita2d.txt':ROOT/'licenses/libvita2d.txt'})
     objects=[]
-    sources=SOURCES+['src/vita/five_cells.c','src/five_environment.c']
+    sources=SOURCES+['src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c']
     for source in sources:
         obj=OUT/(Path(source).stem+'.o')
         run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',
@@ -43,20 +61,21 @@ def main():
     libraries=['vita2d','SceGxm_stub','SceDisplay_stub','SceCtrl_stub','SceSysmodule_stub',
                'SceNet_stub','SceAudio_stub','SceCommonDialog_stub','SceAppMgr_stub','SceIofilemgr_stub','ScePgf_stub','ScePvf_stub','png16','jpeg','z','m']
     run('arm-vita-eabi-gcc','-O2','-Wl,-q','-Wl,--gc-sections','-Iinclude',
-        'examples/sandbox.c',library,*['-Wl,--wrap='+w for w in WRAPS],
+        *app_flags,entry,library,*['-Wl,--wrap='+w for w in WRAPS],
         *['-l'+name for name in libraries],'-o',elf)
     run('vita-elf-create',elf,velf)
     run('vita-make-fself',velf,eboot)
-    run('vita-mksfoex','-s','TITLE_ID=FIVEN0001','-s','APP_VER=00.02','-s','STITLE=FiveEngine',
-        'FiveEngine Sandbox',sfo)
+    run('vita-mksfoex','-s','TITLE_ID='+title_id,'-s','APP_VER='+version,'-s','STITLE=FiveEngine',title,sfo)
     # Independent sample geometry. Applications may instead select an external root.
     target=PACKAGE
-    run('vita-pack-vpk','-s',sfo,'-b',eboot,'-a',str(plane)+'=models/plane.f5m',target)
+    asset_args=[]
+    for name,path in sorted(package_assets.items()):asset_args+=['-a',str(path)+'='+name]
+    run('vita-pack-vpk','-s',sfo,'-b',eboot,*asset_args,target)
     with zipfile.ZipFile(target) as archive:
         assert archive.testzip() is None
-        assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo','models/plane.f5m'}
+        assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo',*package_assets}
     report=dict(vpk=str(target),sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                external_data_required=False,hardware_tested=False)
+                external_data_required=False,hardware_tested=False,title_id=title_id,project=bool(args.project))
     (OUT/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
 

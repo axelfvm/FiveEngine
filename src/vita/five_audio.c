@@ -13,7 +13,8 @@ typedef struct {int16_t *samples;unsigned frames,channels,generation;} Sound;
 typedef struct {unsigned tag,stop,fence;FiveVoice voice;} Command;
 static Sound sounds[SOUNDS];static Command commands[COMMANDS];static FiveMixer mixer;
 static atomic_uint head,tail,quit,ack,active,dropped,underruns,blocks,alive;
-static unsigned sequence,sound_bytes;static SceUID thread=-1;static int port=-1;
+static unsigned sequence,sound_bytes,voice_sequence;static SceUID thread=-1;static int port=-1;
+int five_audio_running(void){return thread>=0&&atomic_load_explicit(&alive,memory_order_acquire);}
 static unsigned sound_slot(FiveSound h){unsigned i=(h&63u)-1;return i<SOUNDS&&sounds[i].samples&&sounds[i].generation==(h>>6)?i:SOUNDS;}
 static int enqueue(Command c){unsigned h=atomic_load_explicit(&head,memory_order_relaxed),next=(h+1)%COMMANDS;if(next==atomic_load_explicit(&tail,memory_order_acquire)){atomic_fetch_add(&dropped,1);return 0;}commands[h]=c;atomic_store_explicit(&head,next,memory_order_release);return 1;}
 static int audio_worker(SceSize length,void *arg){
@@ -22,7 +23,7 @@ static int audio_worker(SceSize length,void *arg){
         unsigned t=atomic_load_explicit(&tail,memory_order_relaxed);
         while(t!=atomic_load_explicit(&head,memory_order_acquire)){
             Command c=commands[t];
-            if(c.stop){for(unsigned i=0;i<FIVE_AUDIO_VOICES;i++)if(mixer.voice[i].tag==c.tag)mixer.voice[i].samples=NULL;}
+            if(c.stop){for(unsigned i=0;i<FIVE_AUDIO_VOICES;i++)if(c.stop==2?mixer.voice[i].instance==c.tag:mixer.voice[i].tag==c.tag)mixer.voice[i].samples=NULL;}
             else if(c.voice.samples){unsigned i=0;while(i<FIVE_AUDIO_VOICES&&mixer.voice[i].samples)i++;if(i<FIVE_AUDIO_VOICES)mixer.voice[i]=c.voice;else atomic_fetch_add(&dropped,1);}
             if(c.fence)atomic_store_explicit(&ack,c.fence,memory_order_release);
             t=(t+1)%COMMANDS;atomic_store_explicit(&tail,t,memory_order_release);
@@ -46,10 +47,19 @@ FiveSound five_sound_create(const int16_t *pcm,unsigned frames,unsigned channels
     int16_t *data=malloc(bytes);if(!data)return 0;memcpy(data,pcm,bytes);sound_bytes+=bytes;
     Sound *s=sounds+i;s->samples=data;s->frames=frames;s->channels=channels;s->generation=s->generation%0x3fffffeu+1;return (s->generation<<6)|(i+1);
 }
-int five_sound_play(FiveSound h,float gain,float pan,int loop){
+FiveVoiceToken five_sound_play_instance(FiveSound h,float gain,float pan,int loop){
     unsigned i=sound_slot(h);if(i==SOUNDS||thread<0||!isfinite(gain)||gain<0||gain>4||!isfinite(pan)||pan< -1||pan>1)return 0;
     Sound *s=sounds+i;FiveVoice v={s->samples,s->frames,s->channels,0,h,gain*(1-fmaxf(0,pan)),gain*(1+fminf(0,pan)),loop!=0};
-    return enqueue((Command){.tag=h,.voice=v});
+    unsigned token=++voice_sequence;if(!token)token=++voice_sequence;v.instance=token;return enqueue((Command){.tag=h,.voice=v})?token:0;
+}
+int five_sound_play(FiveSound h,float gain,float pan,int loop){return five_sound_play_instance(h,gain,pan,loop)!=0;}
+int five_sound_stop_instance(FiveVoiceToken v){return v&&thread>=0?enqueue((Command){.tag=v,.stop=2}):0;}
+void five_audio_release_voices(const uint32_t *tokens,unsigned n){
+ if(!tokens||thread<0)return;unsigned sent=0;
+ for(unsigned i=0;i<n;i++)if(tokens[i]){Command c={.tag=tokens[i],.stop=2};while(!enqueue(c)){if(!atomic_load_explicit(&alive,memory_order_acquire))return;sceKernelDelayThread(1000);}sent=1;}
+ if(!sent)return;unsigned fence=++sequence;if(!fence)fence=++sequence;
+ while(!enqueue((Command){.fence=fence})){if(!atomic_load_explicit(&alive,memory_order_acquire))return;sceKernelDelayThread(1000);}
+ while(atomic_load_explicit(&ack,memory_order_acquire)!=fence&&atomic_load_explicit(&alive,memory_order_acquire))sceKernelDelayThread(1000);
 }
 int five_sound_stop(FiveSound h){return sound_slot(h)<SOUNDS&&thread>=0?enqueue((Command){.tag=h,.stop=1}):0;}
 void five_sound_destroy(FiveSound h){

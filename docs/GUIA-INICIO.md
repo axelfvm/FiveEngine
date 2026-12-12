@@ -96,9 +96,10 @@ Configuração inválida ou falha inicial de libvita2d ocorrem antes desse ciclo
 ## Usar a biblioteca em outra aplicação
 
 Inclua os headers de `include/` e vincule `build/libfive.a` usando VitaSDK.
-O builder não oferece atualmente `--app` nem um gerador de projeto. Para
-adotar outra entrada, use a etapa de link de `tools/build.py` como referência
-e selecione seu próprio arquivo-fonte, metadados e conteúdo.
+O builder oferece `--project caminho/project.json` para selecionar entry,
+metadados e conteúdo. Não há editor visual nem gerador de template.
+Veja [Projetos e cenas](PROJETOS-CENAS.md) para o fluxo completo; para uma
+integração própria, use a etapa de link de `tools/build.py` como referência.
 
 O link precisa preservar os wraps de `vita2d_pool_malloc`,
 `vita2d_pool_memalign`, `vita2d_pool_reset`, `vita2d_pool_free_space`,

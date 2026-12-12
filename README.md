@@ -26,10 +26,18 @@ python -B tools/build.py
 ```
 
 Saidas: `build/libfive.a` e o pacote temporario `build/sandbox.vpk`.
-Title ID: FIVEN0001. O pacote de validacao inclui apenas executavel, metadados
-e uma pequena malha de demonstracao; deve ser removido depois dos testes.
+Title ID padrao: FIVEN0001. O pacote inclui executavel, metadados, avisos de
+licenca e conteudo do exemplo selecionado; remova-o depois dos testes.
 Shaders compilados sao verificados por hash; regeneracao exige compilador
 externo compativel, conforme documentado na arquitetura.
+
+Para uma aplicação com projeto, cenas, prefabs e assets por arquivos:
+
+```powershell
+python -B tools/build.py --project examples/file_game/project.json
+```
+
+Veja o [guia de projetos e pipeline](docs/PROJETOS-CENAS.md).
 
 ## Aplicacoes e exemplo
 

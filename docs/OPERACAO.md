@@ -87,6 +87,9 @@ publicação.
 | local_lights | Quantidade atual de luzes locais selecionadas |
 | shadow_bytes | Apenas a memória de cor do mapa atual |
 | feature_errors | Erros detectados nos recursos de renderização opcionais |
+| projects, scenes, scenes_loading, scenes_ready | Contextos vivos e estados das cenas |
+| content_mesh_bytes, content_texture_bytes, content_audio_bytes | Assets residentes e compartilhados dos projetos |
+| content_errors, content_last_error | Erros acumulados e último código; também contam falhas deliberadas no teste de corrupção |
 
 render_ms não é cronômetro exclusivo da GPU. Os contadores não informam
 utilização por núcleo, porcentagem de VRAM, heap livre total ou velocidade

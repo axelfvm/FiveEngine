@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "FiveEngine File Scene Demo",
+  "fps": 60,
+  "application": {"entry": "main.c", "title": "FiveEngine Scene Player", "title_id": "FIVEN0001", "version": "00.03"},
+  "budgets": {"stream_bytes": 262144, "mesh_bytes": 32768, "texture_bytes": 16384, "audio_bytes": 65536},
+  "assets": {
+    "floor": {"type": "mesh", "source": "floor.obj"},
+    "cube": {"type": "mesh", "source": "cube.obj"},
+    "checker": {"type": "texture", "source": "checker.png"},
+    "tone": {"type": "sound", "source": "tone.wav"}
+  },
+  "materials": {
+    "floor": {"texture": "checker", "double_sided": true},
+    "warm": {"tint": [0.9, 0.18, 0.06, 1]},
+    "cool": {"tint": [0.08, 0.35, 0.9, 1]}
+  },
+  "prefabs": {"cube": "cube.prefab.json"},
+  "scenes": {"gallery": "gallery.scene.json", "sunset": "sunset.scene.json", "unread": "gallery.scene.json"},
+  "default_scene": "gallery"
+}

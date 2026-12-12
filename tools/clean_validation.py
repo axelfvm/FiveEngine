@@ -19,17 +19,18 @@ def main():
     smoke=OUT/'smoke';report=smoke/'report.json'
     if report.is_file():
         data=json.loads(report.read_text());frame=Path(data['screenshot'])
+        project_mode=data.get('mode')=='project';prefix='project-' if project_mode else ''
         if frame.resolve().parent!=(smoke/'mail').resolve():raise ValueError('Unexpected screenshot path')
-        if frame.is_file():shutil.copyfile(frame,OUT/'validation-frame.png')
-        data['screenshot']='validation-frame.png'
+        if frame.is_file():shutil.copyfile(frame,OUT/(prefix+'validation-frame.png'))
+        data['screenshot']=prefix+'validation-frame.png'
         for name,source in data.get('captures',{}).items():
             if name not in {'shadow_on','shadow_off','cpu_skin','night','lights_on','lights_off','waves'}:raise ValueError('Unexpected evidence name')
             source=Path(source)
             if source.resolve().parent!=(smoke/'mail').resolve():raise ValueError('Unexpected evidence path')
             target=OUT/('validation-'+name+'.png');shutil.copyfile(source,target);data['captures'][name]=target.name
-        (OUT/'smoke-report.json').write_text(json.dumps(data,indent=2)+'\n')
+        (OUT/(prefix+'smoke-report.json')).write_text(json.dumps(data,indent=2)+'\n')
         log=smoke/'process.log'
-        if log.is_file():shutil.copyfile(log,OUT/'smoke-process.log')
+        if log.is_file():shutil.copyfile(log,OUT/(prefix+'smoke-process.log'))
     # Unlink firmware references themselves, never their external targets.
     for name in ('vs0','os0','sa0'):
         link=smoke/'pref'/name
@@ -38,7 +39,9 @@ def main():
     remove_tree(smoke)
     remove_tree(OUT/'shaders')
     remove_tree(OUT/'test-stubs')
-    for name in ('sandbox.elf','sandbox.velf','eboot.bin','param.sfo','plane.f5m','core-test.elf','core-test.bin','sandbox.vpk'):
+    if (OUT/'content/cook-report.json').is_file():shutil.copyfile(OUT/'content/cook-report.json',OUT/'content-report.json')
+    remove_tree(OUT/'content')
+    for name in ('sandbox.elf','sandbox.velf','eboot.bin','param.sfo','plane.f5m','core-test.elf','core-test.bin','project-test.elf','sandbox.vpk'):
         path=OUT/name
         if path.is_symlink():raise ValueError('Unexpected output link')
         if path.is_file():path.unlink()

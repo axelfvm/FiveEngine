@@ -2,12 +2,15 @@
 import argparse,math,struct
 from pathlib import Path
 def convert(source):
+    return convert_text(source.read_text(encoding='utf-8'))
+
+def convert_text(text):
     positions=[];normals=[];uvs=[];vertices=[];indices=[];lookup={}
     def at(values,index):
         i=int(index);i=i-1 if i>0 else len(values)+i
         if i<0 or i>=len(values):raise ValueError('OBJ index outside source array')
         return values[i]
-    for line in source.read_text(encoding='utf-8').splitlines():
+    for line in text.splitlines():
         row=line.partition('#')[0].split()
         if not row:continue
         tag=row[0]

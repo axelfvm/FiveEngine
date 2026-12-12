@@ -1,5 +1,5 @@
 """Run the standalone sample in a private native-bridge Vita3K profile."""
-import argparse,json,os,subprocess,time,uuid,zipfile
+import argparse,json,os,subprocess,time,uuid,zipfile,struct,zlib
 from urllib.request import urlopen
 from pathlib import Path
 from build import ROOT,OUT,PACKAGE
@@ -8,6 +8,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--exe',type=Path,required=True)
     parser.add_argument('--firmware',type=Path,required=True,help='Existing Vita3K profile with installed vs0/os0 firmware')
+    parser.add_argument('--project',action='store_true',help='Validate the file-driven scene example instead of render diagnostics')
     args=parser.parse_args();exe=args.exe.resolve();firmware=args.firmware.resolve()
     folder=OUT/'smoke';pref=folder/'pref';mail=folder/'mail'
     for name in ('vs0','os0','sa0'):
@@ -22,6 +23,15 @@ def main():
             target=pref/'ux0/app/FIVEN0001'/name
             if not target.resolve().is_relative_to((pref/'ux0/app/FIVEN0001').resolve()):raise ValueError('Invalid package path')
             target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(package.read(name))
+    if args.project:
+        installed=pref/'ux0/app/FIVEN0001';manifest=(installed/'project.f5p').read_bytes();count=struct.unpack_from('<I',manifest,16)[0];offset=struct.unpack_from('<I',manifest,44)[0]
+        for i in range(count):
+            row=manifest[offset+i*112:offset+(i+1)*112]
+            if struct.unpack_from('<I',row)[0]==zlib.crc32(b'scene:unread'):
+                relative=row[16:].split(b'\0',1)[0].decode('ascii');target=(installed/relative).resolve()
+                assert target.is_relative_to(installed.resolve())
+                data=bytearray(target.read_bytes());data[-1]^=1;target.write_bytes(data);break
+        else:raise ValueError('Missing corruption-test scene')
     import yaml
     config=folder/'config.yml'
     config.write_text(yaml.safe_dump({'pref-path':str(pref.resolve())+os.sep,'backend-renderer':'Vulkan',
@@ -45,6 +55,27 @@ def main():
         try:
             time.sleep(8)
             before,_=command('status');_,picture=command('screenshot')
+            if args.project:
+                def content():
+                    with urlopen('http://127.0.0.1:31338/status',timeout=3) as reply:r=json.load(reply)
+                    for key in ('resource_errors','audio_dropped','audio_underruns','hdr_errors','feature_errors'):assert r[key]==0,(key,r)
+                    return r
+                initial=content();assert initial['projects']==1 and initial['scenes_ready']==1 and initial['content_errors']==0 and initial['content_mesh_bytes']==8192 and initial['content_texture_bytes']==4096 and initial['content_audio_bytes']==9600,initial
+                command('input','16384 0 0 0 0 0 120');time.sleep(1.5);switched=content();_,changed=command('screenshot')
+                assert switched['scenes']==1 and switched['scenes_ready']==1 and switched['content_mesh_bytes']==initial['content_mesh_bytes'] and switched['voices']==1,switched
+                from PIL import Image,ImageChops,ImageStat
+                with Image.open(picture) as a,Image.open(changed) as b:visual_delta=sum(ImageStat.Stat(ImageChops.difference(a.convert('RGB'),b.convert('RGB'))).mean)/3
+                assert visual_delta>3,visual_delta
+                command('input','8192 0 0 0 0 0 120');time.sleep(1.3);cancelled=content();assert cancelled['scenes']==1 and cancelled['scenes_loading']==0,cancelled
+                command('input','512 0 0 0 0 0 120');time.sleep(1.5);failed=content()
+                assert failed['content_errors']==1 and failed['content_last_error']==3 and failed['stream_errors']==1 and failed['scenes_ready']==1 and failed['scenes']==1 and failed['mesh_bytes']==initial['mesh_bytes'],failed
+                command('input','32768 0 0 0 0 0 120');time.sleep(1.5);unloaded=content()
+                assert unloaded['projects']==0 and unloaded['scenes']==0 and unloaded['mesh_bytes']==0 and unloaded['content_texture_bytes']==0 and unloaded['content_audio_bytes']==0 and unloaded['stream_budget']==0,unloaded
+                command('input','32768 0 0 0 0 0 120');time.sleep(1.5);reopened=content();assert reopened['scenes_ready']==1 and reopened['mesh_bytes']==initial['mesh_bytes'],reopened
+                for _ in range(3):command('input','16384 0 0 0 0 0 120');time.sleep(.5)
+                time.sleep(1.2);final=content();assert final['scenes']==1 and final['content_mesh_bytes']==8192 and final['content_texture_bytes']==4096 and final['content_audio_bytes']==9600 and final['voices']==1,final
+                report=dict(mode='project',before=before,screenshot=str(picture),scene_image_delta=visual_delta,telemetry=dict(initial=initial,switched=switched,cancelled=cancelled,corrupt_scene=failed,unloaded=unloaded,reopened=reopened,final=final),physical_vita=False)
+                (folder/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report));return
             def telemetry():
                 with urlopen('http://127.0.0.1:31338/status',timeout=3) as reply:
                     result=json.load(reply)

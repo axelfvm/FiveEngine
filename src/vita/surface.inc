@@ -16,6 +16,7 @@ static float fog_value[4];static FiveVec3 camera_eye;
 static FiveRenderFeaturesStats feature_stats;
 static FiveShadowConfig shadow_config;static const FiveWorld *shadow_world;
 static FiveMat4 shadow_matrix;static uint64_t shadow_time;static unsigned shadow_valid;
+void five_render_detach_world(const FiveWorld *world){if(shadow_world==world){shadow_world=NULL;shadow_valid=0;}}
 static void feature_error(void){error();feature_stats.errors++;}
 FiveRenderFeaturesStats five_render_features_stats(void){return feature_stats;}
 static void program_close(SurfaceProgram *s){
@@ -63,6 +64,18 @@ FiveTexture five_texture_rgba(unsigned width,unsigned height,const uint32_t *pix
  vita2d_texture *t=vita2d_create_empty_texture(width,height);if(!t)return 0;
  unsigned stride=vita2d_texture_get_stride(t);unsigned char *out=vita2d_texture_get_datap(t);
  for(unsigned y=0;y<height;y++)memcpy(out+y*stride,pixels+y*width,width*4);
+ textures[i].texture=t;textures[i].references=0;textures[i].generation=generation(textures[i].generation);return (textures[i].generation<<8)|(i+1);
+}
+static uint32_t png_u32(const unsigned char *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
+FiveTexture five_texture_from_memory(const void *data,size_t bytes){
+ if(!initialized||drawing||!data||bytes<33)return 0;const unsigned char *p=data;
+ const unsigned char sig[]={137,80,78,71,13,10,26,10};if(memcmp(p,sig,8)||png_u32(p+8)!=13||memcmp(p+12,"IHDR",4))return 0;
+ unsigned w=png_u32(p+16),h=png_u32(p+20);if(!w||!h||w>4096||h>4096)return 0;
+ size_t at=8;unsigned ended=0;while(at<=bytes-12){uint32_t n=png_u32(p+at);if(n>bytes-at-12)return 0;
+  if(!memcmp(p+at+4,"IEND",4)){if(n||at+12!=bytes)return 0;ended=1;break;}at+=n+12;
+ }if(!ended)return 0;
+ unsigned i=0;while(i<RESOURCE_CAPACITY&&textures[i].texture)i++;if(i==RESOURCE_CAPACITY)return 0;
+ vita2d_texture *t=vita2d_load_PNG_buffer(data);if(!t)return 0;
  textures[i].texture=t;textures[i].references=0;textures[i].generation=generation(textures[i].generation);return (textures[i].generation<<8)|(i+1);
 }
 FiveMaterial five_material_create(const FiveMaterialDesc *d){

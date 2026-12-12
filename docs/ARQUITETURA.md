@@ -22,6 +22,7 @@ As funções CPU podem ser testadas independentemente do renderizador.
 | Diretório | Responsabilidade |
 | --- | --- |
 | `include/` | Tipos e funções públicas |
+| `include/five_project.h` | Projetos, cenas, formatos e referências persistentes |
 | `src/five_*.c` | Matemática, animação, mundo, navegação, ambiente e mixer CPU |
 | `src/internal/` | Contratos internos e estruturas de apoio |
 | `src/vita/` | GPU, materiais, HDR, streaming, áudio, arquivos e debug Vita |
@@ -35,6 +36,10 @@ As funções CPU podem ser testadas independentemente do renderizador.
 
 Material privado de migração é isolado e não participa da lista de fontes.
 Sua existência não torna um recurso disponível na biblioteca pública.
+
+Projetos e cenas são preparados no PC e carregados por arquivos versionados;
+veja [Projetos e cenas](PROJETOS-CENAS.md). A hierarquia e os prefabs não exigem
+parser JSON nem recursão de autoria no loop do Vita.
 
 ## O que acontece em um frame
 

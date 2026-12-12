@@ -2,8 +2,9 @@
 
 [Índice do manual](README.md)
 
-As assinaturas completas e layouts estão em [five.h](../include/five.h) e
-[five_systems.h](../include/five_systems.h). Esta página cobre todas as funções
+As assinaturas completas e layouts estão em [five.h](../include/five.h),
+[five_systems.h](../include/five_systems.h) e [five_project.h](../include/five_project.h).
+Esta página cobre todas as funções
 públicas atuais e descreve resultados, uso e restrições. Funções de src/internal
 e detalhes dos shaders não são uma API estável para aplicações.
 
@@ -61,6 +62,7 @@ canais inteiros 0..255, no formato little endian RGBA.
 | `five_mesh_draw` | Desenha malha colorida com matriz model_view_projection pronta; não aceita a malha de superfície/skinning |
 | `five_texture_load` | Carrega PNG pelo nome relativo, síncrono |
 | `five_texture_rgba` | Copia pixels RGBA para textura; width/height positivos, até 4096 por dimensão |
+| `five_texture_from_memory` | Decodifica PNG de um buffer completo; valida estrutura/tamanho/dimensões antes do decoder |
 | `five_texture_destroy` | Libera textura válida sem materiais retendo-a; espera a GPU |
 | `five_sprite_draw` | Desenha textura em x/y de tela com escala x/y |
 | `five_rectangle` | Desenha retângulo de tela colorido |
@@ -116,7 +118,9 @@ As unidades, curvas, limites e exemplos estão em [Renderização](RENDERIZACAO.
 | Função | Contrato |
 | --- | --- |
 | `five_stream_start` | Inicia worker/cache com orçamento entre 65536 e 128*1024*1024 bytes; serviço deve estar parado |
+| `five_stream_running` | Indica que a thread do serviço existe |
 | `five_stream_request` | Requisita nome/offset/bytes; retorna blob retido ou zero se inválido/sem capacidade |
+| `five_stream_request_checked` | Requisita e confere CRC32 no worker antes de publicar READY; CRC zero também é conferido |
 | `five_stream_state` | Retorna estado do handle, INVALID para referência inválida |
 | `five_stream_data` | Ponteiro de blob READY ainda retido; size opcional recebe bytes; NULL nos outros casos |
 | `five_stream_release` | Libera uma retenção; não use mais o ponteiro daquele pedido |
@@ -141,9 +145,12 @@ não deve alterar diretamente esses estados durante sua operação.
 | Função | Contrato |
 | --- | --- |
 | `five_audio_start` | Abre saída estéreo 48 kHz e worker; requer runtime ativo e serviço parado |
+| `five_audio_running` | Informa se a thread/saída estão em execução |
 | `five_sound_create` | Copia PCM16 mono/estéreo; frames positivo até 48000*120, canais 1/2 e orçamento total de 8 MiB |
 | `five_sound_load_wav` | Lê WAV PCM16/48 kHz mono/estéreo de forma síncrona |
 | `five_sound_play` | Enfileira reprodução; gain 0..4, pan -1..1, loop zero/não zero |
+| `five_sound_play_instance` | Enfileira reprodução e retorna token específico da instância, ou zero |
+| `five_sound_stop_instance` | Enfileira parada da instância indicada, preservando outras vozes do clip |
 | `five_sound_stop` | Enfileira parada das vozes com o handle fornecido |
 | `five_sound_destroy` | Para vozes e espera barreira do worker antes de liberar samples |
 | `five_audio_stats` | active_voices, dropped_commands, underruns e mixed_frames |
@@ -200,3 +207,46 @@ water_draws, local_lights, shadow_bytes e errors. local_lights é uma seleção
 atual; draw/update são contadores acumulados. shadow_bytes exclui depth/driver.
 FiveHdrStats.ready indica que o subsistema abriu seus recursos, não uma
 certificação de imagem correta. [Operação](OPERACAO.md) detalha o JSON HTTP.
+
+## Projetos, cenas e conteúdo por arquivos
+
+| Função | Contrato |
+| --- | --- |
+| `five_content_id` | CRC32 do nome com namespace, compatível com o cooker; NULL resulta em zero |
+| `five_project_decode` | Valida F5P1 em memória e preenche descrição do chamador; não cria recursos; só use a saída se retornar 1 |
+| `five_scene_decode` | Valida F5S1 e referências contra a descrição de projeto fornecida |
+| `five_project_open` | Abre F5P1 por nome relativo à raiz do runtime; retorna contexto ou NULL; engine ativa, fora de draw |
+| `five_project_description` | Descrição emprestada e somente leitura; NULL para projeto NULL |
+| `five_project_close` | Libera projeto sem cenas vivas; retorna 0 se ainda existirem cenas/chamada inválida |
+| `five_scene_begin` | Cria carga; ID zero usa a cena padrão; NULL para ID inexistente ou falta de capacidade |
+| `five_scene_update` | Avança carga com até quatro promoções e orçamento de bytes; em READY, atualiza hierarquia/colisores dirty |
+| `five_scene_state` | LOADING, READY ou FAILED; NULL equivale a FAILED |
+| `five_scene_error` | Erro de carga; NULL equivale a erro de formato |
+| `five_scene_world` | Mundo emprestado apenas para READY, ou NULL |
+| `five_scene_camera` | Câmera padrão emprestada apenas para READY |
+| `five_scene_settings` | Câmera, clima e luzes emprestados apenas para READY |
+| `five_scene_colliders` | Array emprestado de AABBs globais; count recebe quantidade; NULL/count zero se inválida |
+| `five_scene_activate` | Aplica ambiente e enfileira autoplay uma vez; 0 se falhar; não confirma áudio audível |
+| `five_scene_deactivate` | Para só autoplay dessa cena e permite reativação; conserva assets, sem restaurar outro ambiente |
+| `five_scene_draw` | Desenha com câmera do arquivo e aspect positivo; não faz uploads durante draw |
+| `five_scene_entity` | ID persistente de nó para FiveEntity; grupos/IDs desconhecidos retornam zero |
+| `five_scene_asset` | Handle emprestado de asset necessário/pronto com tipo conferido; resolve aliases; não destruir |
+| `five_scene_material` | Material emprestado por ID, ou zero |
+| `five_scene_set_transform` | Atualiza local affine válida por ID, fora de draw; marca hierarquia dirty |
+| `five_scene_unload` | Cancela/libera inclusive FAILED, referências/vozes e desanexa sombras; aceita NULL |
+| `five_content_stats` | Snapshot dos contextos vivos, erros e bytes de assets residentes gerenciados |
+
+FiveProject e FiveScene são opacos, pertencem à aplicação até close/unload e
+não podem ser usados depois de liberados. Há quatro projetos, quatro cenas
+por projeto, 128 registros de assets/32 cenas por projeto e até 256 nós,
+64 materiais e 32 referências de áudio por cena.
+
+FiveSceneState usa FIVE_SCENE_LOADING=1, READY=2 e FAILED=3. FiveContentError
+usa OK=0, FORMAT=1, REFERENCE=2, IO=3, BUDGET=4 e RESOURCE=5, com prefixo
+FIVE_CONTENT_. Referências inválidas no arquivo atualmente resultam em FORMAT;
+REFERENCE está reservado para diagnóstico específico futuro.
+
+FiveContentStats contém projects, scenes, loading, ready, errors, mesh_bytes,
+texture_bytes, audio_bytes e last_error. Os bytes não incluem todos os
+metadados CPU, materiais ou overhead do driver. Erros são acumulados no
+processo. [Projetos e cenas](PROJETOS-CENAS.md) explica formatos e ownership.
