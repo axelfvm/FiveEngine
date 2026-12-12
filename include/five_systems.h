@@ -46,6 +46,17 @@ FiveTexture five_texture_from_memory(const void *png,size_t bytes);
 FiveMaterial five_material_create(const FiveMaterialDesc *description);
 void five_material_destroy(FiveMaterial material);
 FiveMesh five_surface_create(const FiveSurfaceVertex *vertices,unsigned count,const uint16_t *indices,unsigned index_count);
+/* Build a single rigid surface from compatible opaque parts, once at load.
+ * One material, visibility region and LOD per batch. Inputs remain caller-owned.
+ * Supply affine transforms with positive determinant. Returns 0 on overflow. */
+typedef struct {
+    const FiveSurfaceVertex *vertices;
+    unsigned vertex_count;
+    const uint16_t *indices;
+    unsigned index_count;
+    FiveMat4 transform;
+} FiveStaticPart;
+FiveMesh five_static_batch_create(const FiveStaticPart *parts,unsigned count);
 FiveMesh five_surface_from_memory(const void *data,size_t bytes);
 FiveMesh five_surface_load(const char *name);
 void five_surface_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *view_projection);

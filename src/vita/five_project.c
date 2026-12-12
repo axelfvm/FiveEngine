@@ -77,7 +77,7 @@ static int plan(FiveScene *s){
 }
 static int promote(FiveProject *p,unsigned index,const void *data,unsigned bytes){
  const FiveAssetRecord *r=p->description.assets+index;AssetSlot *slot=p->slots+index;uint32_t h[4];if(bytes<16)return 0;memcpy(h,data,16);unsigned handle=0;
- if(r->type==1){if(memcmp(h,"F5M1",4)||h[3]>65535||r->gpu_bytes!=((h[3]*32u+4095u)&~4095u))return 0;handle=five_surface_from_memory(data,bytes);}
+ if(r->type==1){if(memcmp(h,"F5M1",4)||!h[2]||h[2]>65535||h[3]>65535||r->gpu_bytes!=((h[2]*32u+h[3]*2u+4095u)&~4095u))return 0;handle=five_surface_from_memory(data,bytes);}
  else if(r->type==2){const unsigned char *png=data;if(bytes<24)return 0;unsigned w=(unsigned)png[16]<<24|(unsigned)png[17]<<16|(unsigned)png[18]<<8|png[19],height=(unsigned)png[20]<<24|(unsigned)png[21]<<16|(unsigned)png[22]<<8|png[23];
   if(w!=r->width||height!=r->height)return 0;handle=five_texture_from_memory(data,bytes);
  }else {

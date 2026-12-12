@@ -48,7 +48,7 @@ FIVE_RIGHT, FIVE_CROSS, FIVE_CIRCLE, FIVE_SQUARE, FIVE_TRIANGLE, FIVE_L,
 FIVE_R, FIVE_START e FIVE_SELECT. Eles não são os valores nativos do SDK.
 move_x/move_y e look_x/look_y são normalizados; inverter Y é escolha da aplicação.
 
-FiveConfig contém data_root, fps (30 ou 60), deadzone (0 inclusivo até 1
+FiveConfig contém data_root, fps (30 ou 60, ou 0 para benchmark sem espera vertical), deadzone (0 inclusivo até 1
 exclusivo) e clear_color. FiveApplication contém load, update, draw, unload
 e user; draw é obrigatório. Cores empacotadas usam FIVE_RGBA(r,g,b,a), com
 canais inteiros 0..255, no formato little endian RGBA.

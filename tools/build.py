@@ -23,7 +23,9 @@ def run(name, *args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',type=Path,help='Authored JSON project with an application entry')
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple'],nargs='?',const='indexed')
     args=parser.parse_args()
+    if args.benchmark and args.project:parser.error('Choose a single sample')
     from build_shaders import verify
     from import_obj import convert
     verify()
@@ -31,7 +33,11 @@ def main():
         raise SystemExit('Set VITASDK to a VitaSDK installation containing libvita2d.')
     OUT.mkdir(exist_ok=True)
     entry=ROOT/'examples/sandbox.c';title='FiveEngine Sandbox';title_id='FIVEN0001';version='00.02';package_assets={};app_flags=[]
-    if args.project:
+    if args.benchmark:
+        entry=ROOT/'examples/benchmark.c'
+        title='FiveEngine Benchmark'
+        if args.benchmark in ('batched','triple'):app_flags=['-DFIVE_BATCHED']
+    elif args.project:
         from cook_project import cook
         cooked,project=cook(args.project,OUT/'content');application=project.get('application',{})
         base=args.project.resolve().parent;entry=(base/application.get('entry','main.c')).resolve()
@@ -51,7 +57,7 @@ def main():
     for source in sources:
         obj=OUT/(Path(source).stem+'.o')
         run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',
-            '-Iinclude','-Isrc','-c',source,'-o',obj)
+            '-Iinclude','-Isrc',*(['-DFIVE_FRAME_SLOTS=3'] if args.benchmark=='triple' else []),'-c',source,'-o',obj)
         objects.append(obj)
     library=OUT/'libfive.a'
     # Replace the archive so removed source objects cannot survive a rebuild.
@@ -75,7 +81,7 @@ def main():
         assert archive.testzip() is None
         assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo',*package_assets}
     report=dict(vpk=str(target),sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                external_data_required=False,hardware_tested=False,title_id=title_id,project=bool(args.project))
+                external_data_required=False,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark)
     (OUT/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
 

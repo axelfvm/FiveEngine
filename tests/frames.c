@@ -25,15 +25,20 @@ unsigned __real_vita2d_pool_free_space(void){return 0;}
 void vita2d_start_drawing_advanced(void *target,unsigned flags){(void)target;(void)flags;}
 int __real_sceGxmEndScene(SceGxmContext *c,const SceGxmNotification *v,const SceGxmNotification *f){(void)c;(void)v;return f?0:-1;}
 #include "../src/vita/frame_buffers.c"
+static unsigned released;
+static void release_test(void *ptr,int id){if(ptr==arena&&id==7)released++;}
 int test_frames(void){
     frame_buffers_begin(1);unsigned *a=__wrap_vita2d_pool_malloc(32);if(!a)return 1;*a=123;
     frame_buffers_arm_end();if(__wrap_sceGxmEndScene(NULL,NULL,NULL))return 2;frame_buffers_finish();
-    frame_buffers_begin(1);unsigned *b=__wrap_vita2d_pool_malloc(32);if(!b||b==a||waits)return 3;*b=456;
+    frame_retire(arena,7,release_test);
+    frame_buffers_begin(1);if(released)return 9;unsigned *b=__wrap_vita2d_pool_malloc(32);if(!b||b==a||waits)return 3;*b=456;
     __wrap_vita2d_pool_reset();if(*a!=123||*b!=456||legacy_resets)return 4;
     frame_buffers_arm_end();if(__wrap_sceGxmEndScene(NULL,NULL,NULL))return 5;frame_buffers_finish();
     frame_buffers_begin(1);if(waits!=1||__wrap_vita2d_pool_malloc(32)!=a)return 6;
     if(__wrap_vita2d_pool_malloc(POOL_BYTES))return 7;
-    frame_buffers_shutdown();if(freed!=1)return 8;
+    if(released!=1||!frame_uniforms_begin(1)||!frame_uniforms_allocate(192*1024))return 10;
+    if(frame_uniforms_allocate(128*1024)||!stats.uniform_overflows)return 11;
+    frame_buffers_shutdown();if(freed!=2)return 8;
     frame_buffers_begin(1);if(!__wrap_vita2d_pool_malloc(32))return 9;
     frame_buffers_shutdown();return 0;
 }

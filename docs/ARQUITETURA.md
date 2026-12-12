@@ -54,7 +54,7 @@ parser JSON nem recursão de autoria no loop do Vita.
 9. Finaliza a cena, registra a notificação de conclusão e apresenta o frame.
 10. Aproximadamente uma vez por segundo, publica estatísticas e telemetria.
 
-O alvo de 30/60 FPS é configurável e usa sincronização de apresentação. Não
+O alvo de 30/60 FPS usa sincronização. O benchmark em C aceita fps=0 para dispensar a espera vertical. Não
 altera clocks e não garante que uma cena pesada atinja o alvo. O intervalo
 limitado evita passos extremos depois de uma pausa, mas não recupera todo o
 tempo de simulação perdido: uma aplicação que precisa disso deve controlar
@@ -130,11 +130,10 @@ inverse bind a partir de um arquivo de personagem.
 ## Sincronização da GPU
 
 Há duas arenas transitórias de 2 MiB e duas arenas de uniforms de 256 KiB,
-estas alocadas de forma preguiçosa. Parte da área de uniforms é reservada ao
-cache de índices. O slot só é reutilizado depois da sua notificação de
+estas alocadas de forma preguiçosa. O cache só reserva 128 KiB quando solicitado antes de a arena avançar nessa região. O slot só é reutilizado depois da sua notificação de
 fragmento. Um caminho serial espera a GPU quando o caminho alternado falha.
 
-Malhas residentes são mapeadas uma vez. Sua liberação espera leitores GPU.
+Malhas residentes são mapeadas uma vez. A liberação física é adiada até a conclusão do último quadro submetido.
 A sombra espera antes de reescrever seu alvo e antes de usá-lo na cena; HDR
 mantém esperas entre passes. Essas esperas têm custo, mas removê-las sem
 substituir a sincronização pode corromper dados ainda em uso.

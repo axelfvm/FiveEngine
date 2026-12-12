@@ -33,8 +33,8 @@ void five_world_stream_update(FiveWorldStream *s,FiveVec3 eye,unsigned uploads){
         unsigned bytes=0;const void *data=five_stream_data(a->blob,&bytes);uint32_t h[4];
         if(!data||bytes<16){a->failed=1;five_stream_release(a->blob);a->blob=0;continue;}
         memcpy(h,data,16);
-        if(memcmp(h,"F5M1",4)||h[1]!=1||h[3]>65535){a->failed=1;five_stream_release(a->blob);a->blob=0;continue;}
-        unsigned gpu=(h[3]*sizeof(FiveSurfaceVertex)+4095u)&~4095u;if(gpu>s->gpu_budget-s->gpu_used)continue;
+        if(memcmp(h,"F5M1",4)||h[1]!=1||!h[2]||h[2]>65535||h[3]>65535){a->failed=1;five_stream_release(a->blob);a->blob=0;continue;}
+        unsigned gpu=(h[2]*sizeof(FiveSurfaceVertex)+h[3]*2u+4095u)&~4095u;if(gpu>s->gpu_budget-s->gpu_used)continue;
         uploads--;a->mesh=five_surface_from_memory(data,bytes);five_stream_release(a->blob);a->blob=0;
         if(!a->mesh){a->failed=1;continue;}
         FiveObject object=c->object;object.mesh=a->mesh;a->entity=five_world_add(s->world,&object);

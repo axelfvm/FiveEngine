@@ -58,9 +58,10 @@ only a new or previously shut down streamer.
 
 GXM submission runs on the presenting thread. GPU resource creation and
 destruction are rejected during draw. Immutable vertex buffers are mapped once
-and indices expanded once at load. Meshes accept up to 65535 submitted indices.
-Destroying meshes/textures and disabling HDR drains pending GPU readers before
-freeing allocations. Texture destruction fails while retained by a material.
+with their original U16 indices. Meshes accept up to 65535 submitted indices.
+Mesh and texture handles expire immediately on destroy. Allocations retire on
+the last submitted slot (128 entries per slot). Saturation, serial fallback
+and HDR shutdown drain GPU readers before freeing memory. Texture destruction fails while retained by a material.
 
 Transient storage uses two 2 MiB arenas with per-slot fragment notifications
 and two lazy 256 KiB uniform arenas. Reuse waits for that slot's completion.

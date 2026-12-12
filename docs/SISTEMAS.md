@@ -28,9 +28,8 @@ Intermediários necessários devem ter escopo e limpeza definidos.
 
 As duas criações recebem vértices e índices de triângulos. O total de índices
 precisa ser múltiplo de três e cada índice precisa estar dentro da lista de
-vértices. Há até 65535 vértices e 65535 índices por malha. O backend expande
-os índices para um buffer residente; índices repetidos também ocupam espaço
-nesse buffer final.
+vértices. Há até 65535 vértices e 65535 índices por malha. O backend mantém os vértices e os índices U16 na mesma alocação.
+Cada referência repetida custa dois bytes.
 
 PNG é carregado de forma síncrona com `five_texture_load`. Pixels RGBA próprios
 podem ser enviados com `five_texture_rgba`. O loader de PNG não é um serviço
@@ -147,7 +146,7 @@ por chamada, de zero a quatro; valores maiores são limitados a quatro. Um
 valor zero permite leituras, mas adia uploads.
 
 O orçamento GPU das células é separado do orçamento CPU dos blobs. Ele inclui
-o buffer expandido de vértices arredondado em páginas de 4096 bytes. Não inclui
+o total de vértices e índices arredondado em páginas de 4096 bytes. Não inclui
 texturas, materiais, água criada fora do streamer ou alvos HDR/sombra.
 
 Uma célula com erro fica marcada até o observador sair da distância de
@@ -240,3 +239,22 @@ escada, solver de contatos ou correção geral de penetração inicial.
 partículas vivas preservando sua ordem. Retorna a nova quantidade. O buffer
 pertence à aplicação. size e color são dados para um renderizador futuro;
 essa função não desenha partículas nem emite novas automaticamente.
+
+## Agrupamento de superfícies estáticas
+
+`five_static_batch_create` recebe até 256 partes com transformações afins
+de determinante positivo. O chamador deve separar materiais, transparências,
+níveis de detalhe e regiões de visibilidade. A função transforma posições e
+normais, ajusta os índices e devolve uma única FiveMesh para desenhar com
+`five_surface_draw`. O limite agregado é de 65535 vértices e 65535 índices.
+Partes inválidas ou excesso retornam zero. A geometria é construída uma vez,
+fora de draw. Destrua a malha com `five_mesh_destroy`.
+
+Use o agrupamento quando a redução de chamadas compensar a memória adicional.
+Instâncias idênticas podem compartilhar uma única malha com muito menos memória.
+O agrupamento é explícito e não substitui a seleção de visibilidade do mundo.
+
+Projetos preparados anteriormente podem declarar um custo antigo de memória
+por malha. Reprocesse o manifesto do projeto com o preparador atualizado antes
+de carregá-lo. O layout F5M1 não mudou. O custo agora considera 32 bytes por
+vértice mais dois por índice, com o total arredondado para páginas de 4096.

@@ -12,10 +12,10 @@ o orçamento de um mundo grande.
 | Recurso | Limite/memória atual | Como controlar o custo |
 | --- | --- | --- |
 | Malhas/texturas/materiais | 64 slots de cada tipo | Compartilhar recursos e descarregar os que não serão usados |
-| Vértices expandidos | Colorido 16, superfície 32, skinning 52 bytes por índice submetido | Reduzir índices/partes e usar LOD |
+| Malhas indexadas | Colorido 16, superfície 32, skinning 52 bytes por vértice e mais 2 por índice | Reduzir índices/partes e usar LOD |
 | Buffers de malha | Arredondados para 4096 bytes por alocação | Evitar milhares de malhas mínimas |
 | Arenas transitórias | Duas de 2 MiB | Limitar geometria dinâmica e tratar falhas de capacidade |
-| Arenas de uniforms | Duas de 256 KiB, com reserva interna de índices | Limitar submissões e paletas por frame |
+| Arenas de uniforms | Duas de 256 KiB, com reserva de índices sob demanda | Limitar submissões e paletas por frame |
 | Streaming CPU | 32 blobs; orçamento escolhido entre 64 KiB e 128 MiB | Reter só o necessário e reservar margem para o restante da aplicação |
 | Streaming de células | 32 células, até quatro promoções por update | Começar com uma promoção e histerese de distância |
 | Áudio | 8 MiB de PCM, 32 clips, 16 vozes | Sons curtos, reuso e ganho balanceado |
@@ -177,3 +177,81 @@ exercitem comportamento real. Para novas funcionalidades, descreva também
 propriedade, limite, sincronização, caminho de falha e custo esperado. A licença
 do núcleo e a revisão de dependências continuam registradas separadamente;
 compilar e validar não autoriza publicação automática.
+
+## Medição procedural pelo MCP nativo
+
+O aplicativo de medição usa FiveConfig.fps = 0. A espera por vblank fica
+desligada, mas a apresentação do host e as notificações de conclusão da GPU
+continuam valendo. Execute uma modalidade por vez com a porta 31338 livre.
+Mantenha o mesmo executável e o mesmo firmware nas três rodadas. Substitua
+indexed por batched e por triple nas duas primeiras linhas a cada rodada.
+O terceiro modo habilita uma arena extra apenas para a medição.
+
+O benchmark usa `--present immediate` por padrão e verifica o modo Vulkan
+no log do processo. As sessões normais continuam com a apresentação padrão.
+Uma versão antiga da ponte pode aceitar comandos e ignorar o pedido de
+apresentação imediata. Nesse caso o teste recusa a medição desbloqueada.
+
+Quando houver uma build Ninja Release confiável com o suporte já compilado
+em renderer.lib e um executável desatualizado, abra o terminal de desenvolvedor
+MSVC x64. Defina $ninjaBuild como a pasta que contém build.ninja e $firmware
+como a pasta com os diretórios de firmware. Execute uma vez antes das rodadas.
+
+```powershell
+python -B tools/link_mcp.py $ninjaBuild
+$exe = "build/mcp-probe/Vita3K.exe"
+```
+
+O auxiliar usa os objetos e as bibliotecas existentes. Gera um executável de
+teste na pasta build, sem executar as etapas de instalação do projeto externo.
+Exige permissão para criar vínculos de diretório. Se o executável já suportar
+Immediate, basta indicar seu caminho em $exe.
+
+```powershell
+python -B tools/build.py --benchmark indexed
+python -B tools/smoke_vita3k.py --benchmark indexed --exe $exe --firmware $firmware
+python -B tools/clean_validation.py
+```
+
+Para isolar a sincronização, use o mesmo executável e o mesmo pacote nos
+dois modos, antes de limpar o pacote. Exemplo para blocos agrupados.
+
+```powershell
+python -B tools/build.py --benchmark batched
+python -B tools/smoke_vita3k.py --benchmark batched --exe $exe --firmware $firmware --present default
+python -B tools/smoke_vita3k.py --benchmark batched --exe $exe --firmware $firmware --present immediate
+python -B tools/benchmark_report.py --sync batched
+python -B tools/clean_validation.py
+```
+
+O comparativo em `build/benchmark-sync-batched.json` verifica os hashes dos
+dois binários, modo efetivo, contagem de esperas por quadro, chamadas,
+triângulos, erros e imagens. Uma espera registrada significa uma reutilização
+de arena protegida. Não é um contador de imagens exibidas fisicamente.
+Depois da última rodada, quando tiver usado o auxiliar, execute
+`python -B tools/link_mcp.py $ninjaBuild --clean` com o emulador fechado.
+
+Para comparar indexado e agrupado em Immediate, execute
+`python -B tools/benchmark_report.py`. O relatório
+em `build/benchmark-summary-immediate.json` contém as medianas de cinco janelas de
+um segundo por carga e a comparação RGB de uma captura por carga. Se presente,
+`benchmark-baseline.json` entra apenas com `--present legacy` e representa o executável histórico anterior à mudança.
+O relatório rejeita modos de apresentação divergentes e falhas de cobertura
+nas versões otimizadas. A cena plana com câmera fixa usa uma textura
+e um material. Ela mede submissão com visibilidade total, sem streaming, HDR,
+sombras ou animação. Não extrapole o FPS para uma cidade ou para hardware real.
+
+| Campo | Interpretação |
+|---|---|
+| fence_ms | Aquisição do slot, espera pela GPU e coleta de recursos adiados |
+| submit_ms | Tempo da thread de renderização após obter o slot, incluindo esperas internas dos passes |
+| swap_ms | Apresentação e eventual espera vertical |
+| worst_ms | Maior duração observada na janela, incluindo a apresentação |
+| material_hits, matrix_hits | Reutilizações no último quadro, incluindo o passe de sombras |
+| uniform_peak, uniform_overflows | Pico em bytes por arena e falhas acumuladas |
+| retired, reclaimed, forced | Recursos adiados, recuperados e drenagens por fila cheia |
+| mesh_bytes | Malhas com handle ativo, excluindo alocações aguardando a GPU |
+
+O campo render_ms inclui fence_ms e submit_ms. Os valores não medem tempo
+exclusivo de execução na GPU. A soma das medianas pode divergir da mediana
+do tempo total.

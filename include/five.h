@@ -20,13 +20,15 @@ enum { FIVE_UP=1u, FIVE_DOWN=2u, FIVE_LEFT=4u, FIVE_RIGHT=8u,
        FIVE_L=256u, FIVE_R=512u, FIVE_START=1024u, FIVE_SELECT=2048u };
 typedef struct {
     const char *data_root;
-    unsigned fps; /* 30 or 60. Does not change CPU/GPU clocks. */
+    unsigned fps; /* 30 or 60; 0 disables pacing for benchmarks. Does not change CPU/GPU clocks. */
     float deadzone;
     uint32_t clear_color;
 } FiveConfig;
 typedef struct {
     unsigned frames,draw_calls,triangles,mesh_bytes,resource_errors;
     float fps,update_ms,render_ms;
+    float fence_ms,submit_ms,swap_ms,worst_ms;
+    unsigned material_hits,matrix_hits;
 } FiveStats;
 typedef struct {
     int (*load)(void *user);

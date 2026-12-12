@@ -1,7 +1,10 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
-typedef struct {unsigned active,commits,waits,drains,errors,peak,overflows,uniform_peak,uniform_overflows,uniform_reserved;} FrameBufferStats;
+typedef struct {unsigned retired,reclaimed,forced,active,commits,waits,drains,errors,peak,overflows,uniform_peak,uniform_overflows,uniform_reserved;} FrameBufferStats;
+typedef void (*FrameRelease)(void *ptr,int id);
+/* Outside a scene only. Invalidate the handle immediately, release after GPU use. */
+void frame_retire(void *ptr,int id,FrameRelease release);
 void frame_buffers_begin(int enabled);
 void frame_buffers_arm_end(void);
 void frame_buffers_finish(void);

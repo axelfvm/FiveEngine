@@ -1,5 +1,6 @@
 #include "five_systems.h"
 #include "five_project.h"
+#include "frame_buffers.h"
 #include "internal/platform.h"
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/processmgr.h>
@@ -28,6 +29,10 @@ void five_debug_publish(const FiveStats *frame){
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"logic_actors\":%u,\"logic_behaviors\":%u,\"logic_timers\":%u,\"logic_events_queued\":%u,\"logic_events_delivered\":%u,\"logic_events_dropped\":%u,\"logic_callbacks\":%u,\"logic_init_failures\":%u,\"scene_colliders\":%u}",c.actors,c.behaviors,c.timers,c.event_queue,c.events_delivered,c.event_drops,c.behavior_calls,c.behavior_failures,c.colliders);
     if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"projects\":%u,\"scenes\":%u,\"scenes_loading\":%u,\"scenes_ready\":%u,\"content_errors\":%u,\"content_mesh_bytes\":%u,\"content_texture_bytes\":%u,\"content_audio_bytes\":%u,\"content_last_error\":%u}",c.projects,c.scenes,c.loading,c.ready,c.errors,c.mesh_bytes,c.texture_bytes,c.audio_bytes,c.last_error);
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    FrameBufferStats b=frame_buffers_stats();
+    extra=snprintf(json+n-1,sizeof(json)-n+1,",\"fence_ms\":%.3f,\"submit_ms\":%.3f,\"swap_ms\":%.3f,\"worst_ms\":%.3f,\"material_hits\":%u,\"matrix_hits\":%u,\"uniform_peak\":%u,\"uniform_overflows\":%u,\"waits\":%u,\"drains\":%u,\"retired\":%u,\"reclaimed\":%u,\"forced\":%u,\"frame_errors\":%u}",
+        frame->fence_ms,frame->submit_ms,frame->swap_ms,frame->worst_ms,frame->material_hits,frame->matrix_hits,b.uniform_peak,b.uniform_overflows,b.waits,b.drains,b.retired,b.reclaimed,b.forced,b.errors);
     if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     if(atomic_flag_test_and_set_explicit(&lock,memory_order_acquire))return;
     memcpy(latest,json,n+1);atomic_flag_clear_explicit(&lock,memory_order_release);

@@ -73,7 +73,7 @@ joint indices (52 bytes). Weights must be finite, nonnegative and sum to one
 within 0.0001. All four indices must be below the declared palette size, even
 when their weight is zero. Palettes support 1..64 row-major affine 3x4 bones.
 
-`five_skin_mesh_create` copies/expands immutable bind vertices at load time.
+`five_skin_mesh_create` copies indexed immutable bind vertices at load time.
 `five_skin_mesh_draw` uploads only transforms and palette to the current fenced
 uniform arena. It never CPU-deforms or reallocates the vertex buffer per frame.
 Position and normal are deformed by four influences. Bone normals assume rigid

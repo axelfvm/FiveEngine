@@ -128,7 +128,7 @@ def cook(project_file,output):
             vertices=list(struct.iter_unpack('<8f',data[16:16+nv*32]))
             if not all(math.isfinite(x) for v in vertices for x in v) or max(struct.unpack_from('<'+'H'*ni,data,16+nv*32))>=nv:raise ValueError('Invalid mesh vertex/index')
             bounds=[min(v[k] for v in vertices) for k in range(3)]+[max(v[k] for v in vertices) for k in range(3)]
-            cost=(ni*32+4095)&~4095;typ=1;suffix='.f5m'
+            cost=(nv*32+ni*2+4095)&~4095;typ=1;suffix='.f5m'
         elif kind=='texture':
             data=p.read_bytes()
             if data[:8]!=b'\x89PNG\r\n\x1a\n':raise ValueError('Texture must be PNG')

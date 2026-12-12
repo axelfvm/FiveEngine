@@ -15,14 +15,17 @@
 #include <string.h>
 /* GPU resources never move while submitted. The low 8 bits encode slot+1. */
 enum {RESOURCE_CAPACITY=64};
-typedef struct {vita2d_color_vertex *vertices;SceUID memory;unsigned count,bytes,generation,kind,bones;FiveWaterConfig water;} Mesh;
+typedef struct {vita2d_color_vertex *vertices;uint16_t *indices;SceUID memory;unsigned count,bytes,generation,kind,bones;FiveWaterConfig water;} Mesh;
 typedef struct {vita2d_texture *texture;unsigned generation,references;} Texture;
 static Mesh meshes[RESOURCE_CAPACITY];
 static Texture textures[RESOURCE_CAPACITY];
 static FiveConfig config;
 static FiveStats stats;
 static int running,initialized,drawing;
-extern float _vita2d_ortho_matrix[16];
+/* Reuse the color shader linked by vita2d, supplying our own U16 stream. */
+extern SceGxmVertexProgram *_vita2d_colorVertexProgram;
+extern SceGxmFragmentProgram *_vita2d_colorFragmentProgram;
+extern const SceGxmProgramParameter *_vita2d_colorWvpParam;
 static unsigned generation(unsigned g){return g>=0xffffffu?1:g+1;}
 static unsigned slot(uint32_t handle){unsigned i=(handle&255u)-1u;return i<RESOURCE_CAPACITY?i:RESOURCE_CAPACITY;}
 void five_quit(void){running=0;}
@@ -38,29 +41,48 @@ FiveMesh five_mesh_create(const FiveVertex *v,unsigned count,const uint16_t *ind
     for(unsigned i=0;i<count;i++)if(!isfinite(v[i].x)||!isfinite(v[i].y)||!isfinite(v[i].z)){error();return 0;}
     for(unsigned i=0;i<n;i++)if(indices[i]>=count){error();return 0;}
     unsigned s=0;while(s<RESOURCE_CAPACITY&&meshes[s].vertices)s++;if(s==RESOURCE_CAPACITY){error();return 0;}
-    unsigned bytes=n*sizeof(vita2d_color_vertex),aligned=(bytes+4095u)&~4095u;
+    unsigned bytes=count*sizeof(vita2d_color_vertex)+n*sizeof(uint16_t),aligned=(bytes+4095u)&~4095u;
     SceUID memory=sceKernelAllocMemBlock("FiveMesh",SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,aligned,NULL);void *base=NULL;
     if(memory<0){error();return 0;}
     if(sceKernelGetMemBlockBase(memory,&base)<0||sceGxmMapMemory(base,aligned,SCE_GXM_MEMORY_ATTRIB_READ)<0){sceKernelFreeMemBlock(memory);error();return 0;}
     vita2d_color_vertex *vertices=base;
-    for(unsigned i=0;i<n;i++){FiveVertex p=v[indices[i]];vertices[i]=(vita2d_color_vertex){p.x,p.y,p.z,p.color};}
-    Mesh *m=meshes+s;m->vertices=vertices;m->memory=memory;m->count=n;m->bytes=aligned;m->kind=0;m->generation=generation(m->generation);
+    for(unsigned i=0;i<count;i++){FiveVertex p=v[i];vertices[i]=(vita2d_color_vertex){p.x,p.y,p.z,p.color};}
+    Mesh *m=meshes+s;m->vertices=vertices;
+    m->indices=(uint16_t*)(vertices+count);
+    memcpy(m->indices,indices,n*sizeof *indices);
+    m->memory=memory;m->count=n;m->bytes=aligned;m->kind=0;m->generation=generation(m->generation);
     stats.mesh_bytes+=aligned;return (m->generation<<8)|(s+1);
+}
+static void release_mesh(void *ptr,int id){
+    sceGxmUnmapMemory(ptr);
+    sceKernelFreeMemBlock(id);
+}
+static void release_texture(void *ptr,int id){
+    (void)id;
+    vita2d_free_texture(ptr);
 }
 void five_mesh_destroy(FiveMesh handle){
     unsigned i=slot(handle);if(i==RESOURCE_CAPACITY||!meshes[i].vertices||meshes[i].generation!=(handle>>8)){error();return;}
     if(drawing){error();return;}
-    frame_buffers_wait_idle();Mesh *m=meshes+i;sceGxmUnmapMemory(m->vertices);sceKernelFreeMemBlock(m->memory);
+    Mesh *m=meshes+i;frame_retire(m->vertices,m->memory,release_mesh);m->indices=NULL;
     stats.mesh_bytes-=m->bytes;m->vertices=NULL;m->count=m->bytes=0;
 }
 void five_mesh_draw(FiveMesh handle,const FiveMat4 *mvp){
     unsigned i=slot(handle);if(!drawing||!mvp||i==RESOURCE_CAPACITY||!meshes[i].vertices||meshes[i].kind||meshes[i].generation!=(handle>>8)){error();return;}
     for(unsigned j=0;j<16;j++)if(!isfinite(mvp->m[j])){error();return;}
-    float saved[16];memcpy(saved,_vita2d_ortho_matrix,sizeof saved);memcpy(_vita2d_ortho_matrix,mvp->m,sizeof saved);
+    void *params=frame_uniforms_allocate(sizeof *mvp);
+    if(!params){error();return;}
     SceGxmContext *ctx=vita2d_get_context();sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);sceGxmSetFrontDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_ENABLED);
-    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,meshes[i].vertices,meshes[i].count);
+    sceGxmSetVertexProgram(ctx,_vita2d_colorVertexProgram);
+    sceGxmSetFragmentProgram(ctx,_vita2d_colorFragmentProgram);
+    sceGxmSetBackPolygonMode(ctx,SCE_GXM_POLYGON_MODE_TRIANGLE_FILL);
+    int failed=sceGxmSetVertexDefaultUniformBuffer(ctx,params)<0||
+        sceGxmSetUniformDataF(params,_vita2d_colorWvpParam,0,16,mvp->m)<0||
+        sceGxmSetVertexStream(ctx,0,meshes[i].vertices)<0||
+        sceGxmDraw(ctx,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,meshes[i].indices,meshes[i].count)<0;
     sceGxmSetFrontDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);
-    memcpy(_vita2d_ortho_matrix,saved,sizeof saved);stats.draw_calls++;stats.triangles+=meshes[i].count/3;
+    if(failed){error();return;}
+    stats.draw_calls++;stats.triangles+=meshes[i].count/3;
 }
 FiveTexture five_texture_load(const char *name){
     char path[512];if(!initialized||drawing||!five_data_path(path,sizeof path,config.data_root,name)){error();return 0;}
@@ -70,7 +92,7 @@ FiveTexture five_texture_load(const char *name){
 }
 void five_texture_destroy(FiveTexture handle){
     unsigned i=slot(handle);if(drawing||i==RESOURCE_CAPACITY||textures[i].references||!textures[i].texture||textures[i].generation!=(handle>>8)){error();return;}
-    frame_buffers_wait_idle();vita2d_free_texture(textures[i].texture);textures[i].texture=NULL;
+    frame_retire(textures[i].texture,0,release_texture);textures[i].texture=NULL;
 }
 void five_sprite_draw(FiveTexture handle,float x,float y,float sx,float sy){
     unsigned i=slot(handle);if(!drawing||i==RESOURCE_CAPACITY||!textures[i].texture||textures[i].generation!=(handle>>8)){error();return;}
@@ -85,11 +107,12 @@ static uint32_t buttons(unsigned raw){
     uint32_t mapped=0;for(unsigned i=0;i<12;i++)if(raw&native[i])mapped|=1u<<i;return mapped;
 }
 int five_run(const FiveConfig *settings,const FiveApplication *app){
-    if(initialized||!settings||!app||!app->draw||!settings->data_root||(settings->fps!=30&&settings->fps!=60)||!isfinite(settings->deadzone)||settings->deadzone<0||settings->deadzone>=1)return 1;
+    if(initialized||!settings||!app||!app->draw||!settings->data_root||(settings->fps&&settings->fps!=30&&settings->fps!=60)||!isfinite(settings->deadzone)||settings->deadzone<0||settings->deadzone>=1)return 1;
     config=*settings;stats=(FiveStats){0};if(vita2d_init_advanced(2*1024*1024)<0)return 2;
-    initialized=running=1;vita2d_set_vblank_wait(1);vita2d_set_clear_color(config.clear_color);sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    initialized=running=1;vita2d_set_vblank_wait(config.fps!=0);vita2d_set_clear_color(config.clear_color);sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     int loaded=!app->load||app->load(app->user),result=loaded?0:3;
-    uint64_t previous=sceKernelGetProcessTimeWide(),window=previous,awake=0,update_us=0,render_us=0;unsigned frames=0,previous_buttons=0;
+    uint64_t previous=sceKernelGetProcessTimeWide(),window=previous,awake=0,update_us=0,render_us=0;uint64_t fences=0,submissions=0,swaps=0,worst=0;
+    unsigned frames=0,previous_buttons=0;
     printf("FiveEngine start fps=%u\n",config.fps);
     while(loaded&&running){
         uint64_t start=sceKernelGetProcessTimeWide();float dt=(start-previous)/1000000.f;previous=start;if(dt>.08f)dt=.08f;
@@ -100,7 +123,10 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         if(!running)break;
         uint64_t before=sceKernelGetProcessTimeWide();update_us+=before-start;
         frame_buffers_begin(1);frame_uniforms_begin(1);
-        shadow_render();
+        uint64_t ready=sceKernelGetProcessTimeWide();fences+=ready-before;
+        stats.material_hits=stats.matrix_hits=0;
+        begin_surface_pass();shadow_render();
+        begin_surface_pass();
         vita2d_texture *target=hdr_begin_target();hdr_scene_mode(target!=NULL);vita2d_start_drawing_advanced(target,0);
         if(target){sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),vita2d_texture_get_width(target)-1,vita2d_texture_get_height(target)-1);hdr_clear(config.clear_color);}else{sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),959,543);vita2d_clear_screen();}
         drawing=1;stats.draw_calls=stats.triangles=0;
@@ -110,9 +136,14 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
             vita2d_start_drawing();sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),959,543);
             if(resolved)vita2d_draw_texture_scale(resolved,0,0,960.f/vita2d_texture_get_width(resolved),544.f/vita2d_texture_get_height(resolved));
         }
-        frame_buffers_arm_end();vita2d_end_drawing();frame_buffers_finish();render_us+=sceKernelGetProcessTimeWide()-before;
+        frame_buffers_arm_end();vita2d_end_drawing();frame_buffers_finish();uint64_t submitted=sceKernelGetProcessTimeWide();
+        render_us+=submitted-before;submissions+=submitted-ready;
         vita2d_swap_buffers();if(config.fps==30)sceDisplayWaitVblankStart();frames++;stats.frames++;
-        uint64_t now=sceKernelGetProcessTimeWide();if(now-window>=1000000){
+        uint64_t now=sceKernelGetProcessTimeWide();swaps+=now-submitted;if(now-start>worst)worst=now-start;
+        if(now-window>=1000000){
+            stats.fence_ms=fences/(1000.f*frames);stats.submit_ms=submissions/(1000.f*frames);
+            stats.swap_ms=swaps/(1000.f*frames);stats.worst_ms=worst/1000.f;
+            fences=submissions=swaps=worst=0;
             stats.fps=frames*1000000.f/(now-window);stats.update_ms=update_us/(1000.f*frames);stats.render_ms=render_us/(1000.f*frames);
             printf("FiveEngine fps=%.2f update_ms=%.3f render_ms=%.3f meshes=%u errors=%u\n",stats.fps,stats.update_ms,stats.render_ms,stats.mesh_bytes,stats.resource_errors);
             five_debug_publish(&stats);frames=0;update_us=render_us=0;window=now;

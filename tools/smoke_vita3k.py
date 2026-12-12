@@ -9,7 +9,19 @@ def main():
     parser.add_argument('--exe',type=Path,required=True)
     parser.add_argument('--firmware',type=Path,required=True,help='Existing Vita3K profile with installed vs0/os0 firmware')
     parser.add_argument('--project',action='store_true',help='Validate the file-driven scene example instead of render diagnostics')
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple'])
+    parser.add_argument('--present',choices=['default','immediate'])
     args=parser.parse_args();exe=args.exe.resolve();firmware=args.firmware.resolve()
+    if args.present and not args.benchmark:parser.error('--present requires a benchmark')
+    if args.benchmark and not args.present:args.present='immediate'
+    label=f'{args.benchmark}-{args.present}' if args.present else args.benchmark
+    if args.benchmark:
+        import hashlib
+        if args.present=='immediate' and b'VITA3K_MCP_PRESENT_IMMEDIATE' not in exe.read_bytes():
+            raise ValueError('This executable lacks Immediate support. Run tools/link_mcp.py on the prepared Release build or use --present default for a control.')
+        build=json.loads((OUT/'build-report.json').read_text())
+        if args.project or build.get('benchmark')!=args.benchmark or hashlib.sha256(PACKAGE.read_bytes()).hexdigest()!=build['sha256']:
+            raise ValueError('Build the requested benchmark first')
     folder=OUT/'smoke';pref=folder/'pref';mail=folder/'mail'
     for name in ('vs0','os0','sa0'):
         source=firmware/name;destination=pref/name
@@ -38,6 +50,12 @@ def main():
         'log-level':2,'archive-log':False,'audio-volume':0,'show-live-area-screen':False,
         'boot-apps-full-screen':False,'discord-rich-presence':False}))
     env=dict(os.environ,VITA3K_MCP_DIR=str(mail.resolve()),PATH=str(exe.parent)+os.pathsep+os.environ['PATH'])
+    env.pop('VITA3K_MCP_PRESENT_IMMEDIATE',None)
+    if exe.parent==OUT/'mcp-probe':
+        dll_root=(exe.parent/'plugins').resolve().parent
+        env['PATH']=str(dll_root)+os.pathsep+env['PATH']
+    if args.benchmark and args.present!='default':
+        env['VITA3K_MCP_PRESENT_IMMEDIATE']='1'
     def command(op,arg='',timeout=10,observe=None):
         key=uuid.uuid4().hex;request=mail/(key+'.req');response=mail/(key+'.json')
         pending=mail/(key+'.pending');pending.write_text(f'{op} {int((time.time()+timeout)*1000)} {arg}\n');pending.replace(request)
@@ -53,6 +71,37 @@ def main():
         process=subprocess.Popen([str(exe),'--frontend','sdl','-c',str(config.resolve()),'-f','-r','FIVEN0001'],
             cwd=folder,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         try:
+            if args.benchmark:
+                samples={};deadline=time.monotonic()+65
+                while time.monotonic()<deadline:
+                    if process.poll() is not None:raise RuntimeError('Stopped')
+                    try:
+                        with urlopen('http://127.0.0.1:31338/status',timeout=1) as reply:r=json.load(reply)
+                    except (OSError,ValueError):
+                        time.sleep(.2);continue
+                    if r.get('sample') and r['sample'] not in samples:
+                        samples[r['sample']]=r
+                        print(r['sample'],r['triangles'],r['fps'],r['resource_errors'],flush=True)
+                        if len(samples)==1:before,_=command('status')
+                        if r['sample'] in (4,11,18,25,32):
+                            _,pic=command('screenshot')
+                            pic.replace(OUT/f"benchmark-{label}-{r['sample']}.png")
+                        if r['sample']>=35:break
+                    time.sleep(.18)
+                after,_=command('status')
+                native=(folder/'process.log').read_text(errors='replace')
+                mode=next((line.split('Present mode: ')[1].strip() for line in native.splitlines() if 'Present mode: ' in line),'unknown')
+                immediate=mode=='Immediate'
+                if any('Present mode: ' in line and line.split('Present mode: ')[1].strip()!=mode for line in native.splitlines()):
+                    raise RuntimeError('Presentation changed during measurement')
+                print('Presentation',mode,flush=True)
+                report=dict(before=before,after=after,presentation=mode,requested=args.present,
+                            emulator_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),immediate=immediate,samples=list(samples.values()),
+                            build=json.loads((OUT/'build-report.json').read_text()))
+                if args.present=='immediate' and mode!='Immediate':raise RuntimeError('Immediate mode unavailable')
+                if mode=='unknown' or len(samples)<33 or max(r['fps'] for r in samples.values())<=60:raise RuntimeError('Check presentation mode or missing samples')
+                (OUT/f'benchmark-{label}.json').write_text(json.dumps(report,indent=2))
+                return
             time.sleep(8)
             before,_=command('status');_,picture=command('screenshot')
             if args.project:
