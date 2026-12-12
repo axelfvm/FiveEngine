@@ -13,5 +13,7 @@
   require review before publication. The available open-shacccg build cannot
   regenerate every HDR shader currently used.
 
-The FiveEngine source license has not been selected. This inventory does not
-grant redistribution rights to private migration files.
+The FiveEngine project's own code and documentation are licensed under MIT;
+see LICENSE. Existing third-party copyrights and license terms remain in force
+and are not replaced by the project's license. This inventory does not grant
+redistribution rights to private migration files, external compilers or firmware.

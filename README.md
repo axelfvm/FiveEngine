@@ -66,5 +66,8 @@ preservando a biblioteca, os relatorios e uma captura de validacao.
 
 ## Licenca
 
-A licenca do nucleo ainda sera definida antes da distribuicao publica.
-Dependencias e termos: [THIRD_PARTY.md](THIRD_PARTY.md).
+O nucleo da FiveEngine usa a [licenca MIT](LICENSE): permite copiar, modificar,
+redistribuir e usar comercialmente, preservando os avisos de autoria e licenca.
+Autoria: Axel Foley e colaboradores da FiveEngine.
+Veja [como preservar os creditos](docs/LICENCA.md) e os termos independentes
+das dependencias em [THIRD_PARTY.md](THIRD_PARTY.md).

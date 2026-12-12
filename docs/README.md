@@ -16,6 +16,7 @@ como disponíveis.
 | Configurar materiais, sombras, luzes, GPU skinning, água, clima e HDR | [Guia de renderização](RENDERIZACAO.md) |
 | Consultar todas as funções públicas e seus contratos | [Referência da API](API.md) |
 | Investigar erros, medir custos e executar os testes | [Desempenho e diagnóstico](OPERACAO.md) |
+| Entender a licença e preservar autoria nas redistribuições | [Licença e créditos](LICENCA.md) |
 
 Uma sequência útil de aprendizado é: compilar o sandbox, compreender
 load/update/draw/unload, carregar uma malha, desenhá-la com material e somente
