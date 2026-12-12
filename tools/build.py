@@ -23,7 +23,7 @@ def run(name, *args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',type=Path,help='Authored JSON project with an application entry')
-    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain'],nargs='?',const='indexed')
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city'],nargs='?',const='indexed')
     args=parser.parse_args()
     if args.benchmark and args.project:parser.error('Choose a single sample')
     from build_shaders import verify
@@ -33,7 +33,12 @@ def main():
         raise SystemExit('Set VITASDK to a VitaSDK installation containing libvita2d.')
     OUT.mkdir(exist_ok=True)
     entry=ROOT/'examples/sandbox.c';title='FiveEngine Sandbox';title_id='FIVEN0001';version='00.02';package_assets={};app_flags=[]
-    if args.benchmark=='terrain':
+    if args.benchmark=='city':
+        from city_fixture import generate
+        entry=ROOT/'examples/city.c'
+        title='FiveEngine City'
+        package_assets={'city.bin':generate(OUT/'city.bin')}
+    elif args.benchmark=='terrain':
         from terrain_fixture import generate
         entry=ROOT/'examples/terrain.c'
         title='FiveEngine Terrain'
@@ -58,7 +63,7 @@ def main():
         package_assets={'models/plane.f5m':plane}
     package_assets.update({'licenses/FiveEngine.txt':ROOT/'LICENSE','licenses/libvita2d.txt':ROOT/'licenses/libvita2d.txt'})
     objects=[]
-    sources=SOURCES+['src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
+    sources=SOURCES+['src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
     for source in sources:
         obj=OUT/(Path(source).stem+'.o')
         run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',

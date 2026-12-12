@@ -14,6 +14,7 @@ como disponíveis.
 | Entender o ciclo de execução, threads e propriedade dos recursos | [Arquitetura](ARQUITETURA.md) |
 | Trabalhar com arquivos, streaming, áudio, cena e simulação | [Recursos e sistemas](SISTEMAS.md) |
 | Transmitir terreno em blocos, alternar detalhe e consultar o chão | [Terreno](TERRENO.md) |
+| Carregar regiões urbanas, compartilhar atlas e resolver colisões sobrepostas | [Cidade](CIDADE.md) |
 | Carregar projetos/cenas, instanciar prefabs e preparar dependências | [Projetos e pipeline de assets](PROJETOS-CENAS.md) |
 | Criar entidades lógicas, comportamentos C, eventos e temporizadores | [Entidades e comportamentos](ENTIDADES-COMPORTAMENTOS.md) |
 | Configurar materiais, sombras, luzes, GPU skinning, água, clima e HDR | [Guia de renderização](RENDERIZACAO.md) |

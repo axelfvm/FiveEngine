@@ -9,7 +9,7 @@ def main():
     parser.add_argument('--exe',type=Path,required=True)
     parser.add_argument('--firmware',type=Path,required=True,help='Existing Vita3K profile with installed vs0/os0 firmware')
     parser.add_argument('--project',action='store_true',help='Validate the file-driven scene example instead of render diagnostics')
-    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain'])
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city'])
     parser.add_argument('--present',choices=['default','immediate'])
     args=parser.parse_args();exe=args.exe.resolve();firmware=args.firmware.resolve()
     if args.present and not args.benchmark:parser.error('--present requires a benchmark')

@@ -1,6 +1,7 @@
 #include "five_systems.h"
 #include "five_project.h"
 #include "five_terrain.h"
+#include "five_city.h"
 #include "frame_buffers.h"
 #include "internal/platform.h"
 #include <psp2/kernel/threadmgr.h>
@@ -40,6 +41,14 @@ void five_debug_publish(const FiveStats *frame){
         extra=snprintf(json+n-1,sizeof(json)-n+1,",\"terrain\":{\"hd\":%u,\"lod\":%u,\"slod\":%u,\"pending\":%u,\"mesh\":%u,\"texture\":%u,\"changes\":%u,\"loads\":%u,\"evictions\":%u,\"blocked\":%u,\"errors\":%u,\"gaps\":%u,\"queries\":%u,\"misses\":%u}}",
             terrain.hd,terrain.lod,terrain.coarse,terrain.pending,terrain.mesh_bytes,terrain.texture_bytes,
             terrain.changes,terrain.loads,terrain.evictions,terrain.blocked,terrain.errors,terrain.gaps,terrain.queries,terrain.misses);
+        if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    }
+    FiveCityStats city=five_city_stats();
+    if(city.reads||city.errors){
+        extra=snprintf(json+n-1,sizeof(json)-n+1,",\"city\":{\"pages\":%u,\"hd\":%u,\"lod\":%u,\"slod\":%u,\"atlases\":%u,\"mesh\":%u,\"texture\":%u,\"peak_mesh\":%u,\"peak_texture\":%u,\"pending\":%u,\"reads\":%u,\"swaps\":%u,\"evictions\":%u,\"atlas_loads\":%u,\"hits\":%u,\"errors\":%u,\"blocked\":%u,\"buildings\":%u,\"props\":%u,\"trees\":%u,\"steps\":%u,\"contacts\":%u,\"ceilings\":%u,\"walls\":%u,\"missing\":%u}}",
+            city.pages,city.hd,city.lod,city.slod,city.atlases,city.mesh_bytes,city.texture_bytes,city.peak_mesh,city.peak_texture,
+            city.pending,city.reads,city.swaps,city.evictions,city.atlas_loads,city.atlas_hits,city.errors,city.blocked,
+            city.buildings,city.props,city.trees,city.steps,city.contacts,city.ceilings,city.walls,city.missing);
         if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     }
     if(atomic_flag_test_and_set_explicit(&lock,memory_order_acquire))return;

@@ -1,5 +1,7 @@
 #include "five_systems.h"
 #include "five_terrain.h"
+#include "five_city.h"
+#include "internal/content.h"
 #include "internal/mixer.h"
 #include <math.h>
 #include <string.h>
@@ -7,13 +9,24 @@
 static unsigned drawn[256],draw_count;
 static unsigned requests,releases,destroyed,promoted;
 static FiveStreamState blob_state;
+static int city_mode;
+static FiveCityRecord directory[2];
+static FiveBounds solids[]={{{1,6,0},{9,7,10}},{{8,0,0},{9,6,10}}};
+int five_stream_running(void){return 1;}
+const char *five_runtime_root(void){return "app0:";}
 static unsigned terrain_mode,first_request,issued,fail_texture;
 static uint32_t fixture[100]={0x314d3546,1,3,3};
 int five_runtime_drawing(void){return 0;}
-FiveBlob five_stream_request(const char *name,uint32_t offset,unsigned bytes){(void)name;(void)offset;(void)bytes;requests++;return 1;}
+FiveBlob five_stream_request(const char *name,uint32_t offset,unsigned bytes){(void)name;(void)offset;(void)bytes;requests++;return city_mode?100+offset/96:1;}
 FiveStreamState five_stream_state(FiveBlob blob){(void)blob;return blob_state;}
 void five_stream_release(FiveBlob blob){(void)blob;releases++;}
-const void *five_stream_data(FiveBlob blob,unsigned *bytes){(void)blob;*bytes=terrain_mode?288:16;return fixture;}
+const void *five_stream_data(FiveBlob blob,unsigned *bytes){if(city_mode){
+        if(blob>=100){*bytes=96;return &directory[blob-100];}
+        if(blob==2){*bytes=sizeof solids;return solids;}
+        *bytes=blob==3?256:32;
+        return fixture;
+    }
+    *bytes=terrain_mode?288:16;return fixture;}
 FiveMesh five_surface_from_memory(const void *data,size_t bytes){(void)data;(void)bytes;promoted++;return 42;}
 void five_mesh_destroy(FiveMesh mesh){(void)mesh;destroyed++;}
 void five_surface_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const FiveMat4 *vp){(void)t;(void)model;(void)vp;drawn[draw_count++]=m;}
@@ -21,6 +34,7 @@ void five_skin_mesh_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const F
 FiveStreamStats five_stream_stats(void){return (FiveStreamStats){.budget_bytes=65536};}
 FiveBlob five_stream_request_checked(const char *name,uint32_t offset,unsigned bytes,uint32_t crc){
     (void)name;(void)bytes;(void)crc;
+    if(city_mode)return offset==192?2:offset==256?3:4;
     if(!issued++)first_request=offset;
     return 1;
 }
@@ -80,6 +94,43 @@ static int test_terrain(FiveWorld *w){
     five_terrain_shutdown(&t);
     return 0;
 }
+static int test_city(FiveWorld *w){
+    static FiveCity c;
+    FiveCityDesc d={"blocks.bin",2,1,{0,0,0},10,2,7,1,12288,4096,256};
+    for(unsigned i=0;i<2;i++){
+        FiveCityRecord r={.magic=0x31433546,.key=i,.atlas={256,256,0},.side=8,
+            .solids={192,sizeof solids,0},.top=10};
+        for(unsigned k=0;k<3;k++)r.levels[k]=(FiveCityRange){512+32*k,32,0};
+        r.crc=five_crc32_step(UINT32_MAX,&r,92)^UINT32_MAX;
+        directory[i]=r;
+    }
+    five_world_init(w);city_mode=1;
+    FiveVec3 center={5,0,5};
+    FiveCharacter b={.position=center,.radius=.5f,.height=2};
+    CHECK(five_city_init(&c,w,&d));
+    CHECK(!five_city_step(&c,&b,(FiveVec3){0},.1f,-10)&&b.position.y==0);
+    blob_state=FIVE_STREAM_READY;
+    for(unsigned i=0;i<6;i++)five_city_update(&c,center);
+    CHECK(c.stats.pages==2&&c.stats.atlases==1&&c.stats.atlas_hits==1&&c.stats.mesh_bytes==8192);
+    CHECK(five_city_step(&c,&b,(FiveVec3){0,10,0},.1f,0)&&b.position.y==4);
+    CHECK(five_city_step(&c,&b,(FiveVec3){0,-4,0},.1f,0)&&b.position.y==0&&b.grounded);
+    CHECK(five_city_step(&c,&b,(FiveVec3){8,0,0},.1f,-10)&&b.position.x==7.5f);
+    b.position=(FiveVec3){5,9,5};
+    CHECK(five_city_step(&c,&b,(FiveVec3){0,-10,0},.1f,0)&&b.position.y==7&&b.grounded);
+    b.position=(FiveVec3){9,7,5};
+    CHECK(five_city_step(&c,&b,(FiveVec3){2,0,0},.1f,-10)&&b.position.x==11);
+    FiveEntity saved=c.pages[0].entity;
+    blob_state=FIVE_STREAM_FAILED;
+    five_city_update(&c,(FiveVec3){15,0,5});
+    CHECK(c.stats.errors&&five_world_get(w,saved)&&c.stats.pages==2);
+    five_city_shutdown(&c);CHECK(!five_world_get(w,saved));
+    directory[0].crc^=1;
+    blob_state=FIVE_STREAM_READY;
+    CHECK(five_city_init(&c,w,&d));five_city_update(&c,center);
+    CHECK(c.stats.errors==1&&!c.stats.pages);
+    five_city_shutdown(&c);
+    return 0;
+}
 int test_systems(void){
     FiveWorld world;five_world_init(&world);FiveMat4 identity=five_identity();
     FiveObject object={.transform=identity,.mesh=1,.material=1,.bounds={{-.1f,-.1f,-.1f},{.1f,.1f,.1f}}};
@@ -127,5 +178,5 @@ int test_systems(void){
     five_world_stream_update(&stream,(FiveVec3){0},1);CHECK(stream.state[0].failed&&releases==3);
     five_world_stream_update(&stream,(FiveVec3){0},1);CHECK(requests==3);
     five_world_stream_shutdown(&stream);
-    return test_terrain(&world);
+    int status=test_terrain(&world);return status?status:test_city(&world);
 }

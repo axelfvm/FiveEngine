@@ -311,3 +311,7 @@ suas alocações e tempo de execução não são limitados pela engine.
 ## Terreno em grade
 
 Consulte [Terreno](TERRENO.md) para os tipos e funções de `five_terrain.h`.
+
+## Regiões urbanas
+
+Consulte [Cidade](CIDADE.md) para os tipos e funções de `five_city.h`.
