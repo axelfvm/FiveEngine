@@ -25,6 +25,8 @@ void five_debug_publish(const FiveStats *frame){
     int extra=snprintf(json+n-1,sizeof(json)-n+1,",\"shadow_updates\":%u,\"shadow_draws\":%u,\"skin_draws\":%u,\"water_draws\":%u,\"local_lights\":%u,\"shadow_bytes\":%u,\"feature_errors\":%u}",r.shadow_updates,r.shadow_draws,r.skin_draws,r.water_draws,r.local_lights,r.shadow_bytes,r.errors);
     if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     FiveContentStats c=five_content_stats();
+    extra=snprintf(json+n-1,sizeof(json)-n+1,",\"logic_actors\":%u,\"logic_behaviors\":%u,\"logic_timers\":%u,\"logic_events_queued\":%u,\"logic_events_delivered\":%u,\"logic_events_dropped\":%u,\"logic_callbacks\":%u,\"logic_init_failures\":%u,\"scene_colliders\":%u}",c.actors,c.behaviors,c.timers,c.event_queue,c.events_delivered,c.event_drops,c.behavior_calls,c.behavior_failures,c.colliders);
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"projects\":%u,\"scenes\":%u,\"scenes_loading\":%u,\"scenes_ready\":%u,\"content_errors\":%u,\"content_mesh_bytes\":%u,\"content_texture_bytes\":%u,\"content_audio_bytes\":%u,\"content_last_error\":%u}",c.projects,c.scenes,c.loading,c.ready,c.errors,c.mesh_bytes,c.texture_bytes,c.audio_bytes,c.last_error);
     if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     if(atomic_flag_test_and_set_explicit(&lock,memory_order_acquire))return;

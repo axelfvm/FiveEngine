@@ -39,6 +39,13 @@ python -B tools/build.py --project examples/file_game/project.json
 
 Veja o [guia de projetos e pipeline](docs/PROJETOS-CENAS.md).
 
+As cenas também descrevem comportamentos registrados em C, com entidades
+lógicas hierárquicas, eventos e temporizadores. O processamento usa pools e
+fila com capacidades fixas, sem alocação interna durante o tick. Veja
+[entidades e comportamentos](docs/ENTIDADES-COMPORTAMENTOS.md) e o exemplo
+[file_game](examples/file_game/main.c), incluindo eventos que ativam/desativam
+renderização e colisores dos nós.
+
 ## Aplicacoes e exemplo
 
 Inclua `five.h` e `five_systems.h`; implemente load/update/draw/unload em

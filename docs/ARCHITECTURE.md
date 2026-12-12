@@ -145,3 +145,8 @@ remain unverified. Emulator FPS is not a physical Vita benchmark.
 Contracts and examples for the migrated render features: [RENDERING.md](RENDERING.md).
 File-driven projects, static multi-material scenes, prefabs and the asset
 pipeline are implemented; see [PROJETOS-CENAS.md](PROJETOS-CENAS.md).
+
+Logical entities, C behavior components, deferred events and timers are
+implemented independently of rendering. Scene files bind registered behavior
+types; fixed pools and bounded dispatch avoid internal per-frame allocation.
+This does not implement a scripting VM. See [ENTIDADES-COMPORTAMENTOS.md](ENTIDADES-COMPORTAMENTOS.md).

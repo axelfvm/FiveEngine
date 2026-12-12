@@ -4,7 +4,11 @@
   "lights": [{"position":[0,2,2],"color":[0.2,0.4,1],"radius":6,"intensity":1.5}],
   "nodes": [
     {"id":"floor", "mesh":"floor", "material":"floor"},
-    {"id":"pair", "children":[
+    {"id":"pair", "behaviors":[
+      {"type":"rotate","params":[0,0.2,0]},
+      {"type":"event_gate","events":["visibility"]},
+      {"type":"timer_emit","params":[0.05,0.1],"events":["heartbeat"]}
+    ], "children":[
       {"id":"left", "prefab":"cube", "position":[-1,-0.3,0]},
       {"id":"right", "prefab":"cube", "material":"cool", "position":[1,-0.3,0]}
     ]}

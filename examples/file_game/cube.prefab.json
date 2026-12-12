@@ -1,1 +1,2 @@
-{"id":"template", "mesh":"cube", "material":"warm", "scale":[0.65,0.65,0.65], "collider":true}
+{"id":"template", "mesh":"cube", "material":"warm", "scale":[0.65,0.65,0.65], "collider":true,
+ "behaviors":[{"type":"oscillate","params":[0,1,0,0.12,1,0]}]}

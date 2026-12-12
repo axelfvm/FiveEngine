@@ -50,15 +50,16 @@ def main():
     (stubs/'test-content-fixture.h').write_text('\n'.join(lines)+'\n')
     elf=OUT/'project-test.elf'
     run('arm-vita-eabi-gcc','-O2','-fno-builtin','-std=c11','-nostartfiles','-Wl,-Ttext=0x100000','-Wl,-e,test_main',
-        '-Iinclude','-Isrc','-I'+str(stubs),'tests/project.c','tests/heap.c','tests/runtime.c','src/five_content.c','src/five_math.c','src/five_world.c','src/five_environment.c','src/five_animation.c','src/vita/five_project.c','-lm','-lc','-o',elf)
+        '-Iinclude','-Isrc','-I'+str(stubs),'tests/project.c','tests/behavior.c','tests/heap.c','tests/runtime.c','src/five_content.c','src/five_behavior.c','src/five_standard_behaviors.c','src/five_math.c','src/five_world.c','src/five_environment.c','src/five_animation.c','src/vita/five_project.c','-lm','-lc','-o',elf)
     arm=Uc(UC_ARCH_ARM,UC_MODE_ARM);arm.mem_map(0x100000,0x1000000);data=elf.read_bytes();ph=struct.unpack_from('<I',data,28)[0];stride,count=struct.unpack_from('<HH',data,42)
     for i in range(count):
         typ,offset,vaddr,_,filesz,memsz,_,_=struct.unpack_from('<8I',data,ph+i*stride)
         if typ==1 and memsz:arm.mem_write(vaddr,data[offset:offset+filesz])
     arm.reg_write(UC_ARM_REG_C1_C0_2,0xf<<20);arm.reg_write(UC_ARM_REG_FPEXC,0x40000000);arm.reg_write(UC_ARM_REG_SP,0x1000000);arm.reg_write(UC_ARM_REG_LR,0x10f0000)
-    arm.emu_start(struct.unpack_from('<I',data,24)[0],0x10f0000,count=20000000)
+    arm.emu_start(struct.unpack_from('<I',data,24)[0],0x10f0000,count=80000000)
     assert arm.reg_read(UC_ARM_REG_PC)==0x10f0000,'Project ARM instruction limit reached'
     assert arm.reg_read(UC_ARM_REG_R0)==0,'Project assertion line '+str(arm.reg_read(UC_ARM_REG_R0))
     print('PASS: ARM content formats, CRC, references, hierarchy, shared assets, cancellation, rollback, scoped audio and balanced lifetime')
+    print('PASS: ARM actor scopes/generations, lifecycle, deferred mutation, event queue budgets, timers, cancellation, fixed-step cap and disabled hierarchy')
 
 if __name__=='__main__':main()

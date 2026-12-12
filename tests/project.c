@@ -41,20 +41,24 @@ void five_audio_release_voices(const uint32_t *v,unsigned n){for(unsigned i=0;i<
 int five_climate_apply(const FiveClimateKey *c,FiveVec3 e){(void)c;(void)e;return 1;}
 int five_local_lights_set(const FiveLocalLight *l,unsigned n){(void)l;(void)n;return 1;}
 unsigned test_heap_live(void);
+int test_behaviors(void);
 static int ready(FiveScene *s){for(unsigned i=0;i<100&&five_scene_state(s)==FIVE_SCENE_LOADING;i++)five_scene_update(s,1,262144);return five_scene_state(s)==FIVE_SCENE_READY;}
 int test_main(void){
  CHECK((five_crc32_step(0xffffffffu,"123456789",9)^0xffffffffu)==0xcbf43926u);
  CHECK(five_content_id("scene:gallery")==fixture_gallery_id);
  CHECK(five_project_decode(fixture_project,sizeof fixture_project,&description)&&description.asset_count==4&&description.scene_count==3);
  CHECK(five_scene_decode(fixture_gallery,sizeof fixture_gallery,&description,&scene)&&scene.node_count==4&&scene.material_count==3);
+ CHECK(scene.behavior_count==5);
  unsigned char corrupted[65536];memcpy(corrupted,fixture_project,sizeof fixture_project);((uint32_t*)corrupted)[3]=129;CHECK(!five_project_decode(corrupted,sizeof fixture_project,&description));
  CHECK(five_project_decode(fixture_project,sizeof fixture_project,&description));
+ memcpy(corrupted,fixture_gallery,sizeof fixture_gallery);uint32_t *legacy=(void*)corrupted;unsigned legacy_size=legacy[9]+legacy[5]*32;legacy[1]=1;legacy[2]=legacy_size;memset(legacy+10,0,24);CHECK(five_scene_decode(corrupted,legacy_size,&description,&scene)&&scene.behavior_count==0);
+ memcpy(corrupted,fixture_gallery,sizeof fixture_gallery);legacy=(void*)corrupted;FiveSceneBehavior *binding=(void*)(corrupted+legacy[11]);binding[0].params[0]=NAN;CHECK(!five_scene_decode(corrupted,sizeof fixture_gallery,&description,&scene));
  memcpy(corrupted,fixture_gallery,sizeof fixture_gallery);uint32_t *h=(void*)corrupted;FiveSceneNode *node=(void*)(corrupted+h[8]);node[0].parent=0;CHECK(!five_scene_decode(corrupted,sizeof fixture_gallery,&description,&scene));
  memcpy(corrupted,fixture_gallery,sizeof fixture_gallery);node=(void*)(corrupted+h[8]);node[0].local.m[0]=NAN;CHECK(!five_scene_decode(corrupted,sizeof fixture_gallery,&description,&scene));
  memcpy(corrupted,fixture_gallery,sizeof fixture_gallery);node=(void*)(corrupted+h[8]);node[0].material_id=123;CHECK(!five_scene_decode(corrupted,sizeof fixture_gallery,&description,&scene));
  memcpy(corrupted,fixture_project,sizeof fixture_project);memcpy(((FiveAssetRecord*)(corrupted+64))->path,"../bad",7);CHECK(!five_project_decode(corrupted,sizeof fixture_project,&description));
  memcpy(corrupted,fixture_project,sizeof fixture_project);FiveAssetRecord *alias=(void*)(corrupted+64);alias->alias_id=alias->id;CHECK(!five_project_decode(corrupted,sizeof fixture_project,&description));
- FiveProject *p=five_project_open("project.f5p");CHECK(p&&stream_active);
+ FiveProject *p=five_project_open("project.f5p");CHECK(p&&stream_active&&five_project_register_builtins(p));
  FiveScene *cancel=five_scene_begin(p,0);five_scene_update(cancel,0,0);CHECK(!meshes&&!textures&&five_scene_state(cancel)==FIVE_SCENE_LOADING);five_scene_unload(cancel);
  FiveScene *a=five_scene_begin(p,0);CHECK(a&&!five_project_close(p)&&ready(a));CHECK(meshes==2&&textures==1&&sounds==1&&materials==3&&audio_active);
  CHECK(five_scene_activate(a)&&voices==1);CHECK(five_scene_activate(a)&&voices==1);
@@ -64,13 +68,19 @@ int test_main(void){
  unsigned nc=0;const FiveBounds *boxes=five_scene_colliders(a,&nc);CHECK(boxes&&nc==2&&fabsf(boxes[0].min.x-2.35f)<.0001f);
  CHECK(five_scene_asset(a,five_content_id("asset:tone"),FIVE_ASSET_PCM)&&!five_scene_asset(a,five_content_id("asset:tone"),FIVE_ASSET_MESH)&&five_scene_material(a,five_content_id("material:floor")));
  FiveScene *b=five_scene_begin(p,five_content_id("scene:sunset"));CHECK(b&&ready(b)&&meshes==2&&textures==1&&sounds==1&&materials==3);
+ FiveActor logic_parent=five_scene_actor(b,five_content_id("node:sunset:pair"));CHECK(logic_parent&&five_scene_logic(b));
  CHECK(five_scene_activate(b)&&voices==2);five_scene_unload(a);CHECK(voices==1&&meshes==2&&materials==3);
+ CHECK(five_scene_tick(b,.1f)&&five_logic_stats(five_scene_logic(b)).callbacks>0);
+ FiveEvent hide={.type=five_content_id("event:visibility"),.target=logic_parent,.data.words={five_content_id("node:sunset:pair/left"),0}};
+ CHECK(five_event_post(five_scene_logic(b),&hide)&&five_scene_tick(b,.01f));CHECK(!five_scene_entity(b,five_content_id("node:sunset:pair/left")));five_scene_colliders(b,&nc);CHECK(nc==1);
+ hide.data.words[1]=1;CHECK(five_event_post(five_scene_logic(b),&hide)&&five_scene_tick(b,.01f)&&five_scene_tick(b,.01f)&&five_scene_entity(b,five_content_id("node:sunset:pair/left")));
  a=five_scene_begin(p,0);hold=1;five_scene_update(a,1,262144);CHECK(five_scene_state(a)==FIVE_SCENE_LOADING);five_scene_unload(a);hold=0;
- FiveProject *other=five_project_open("project.f5p");CHECK(other);a=five_scene_begin(other,0);fail_material=1;CHECK(!ready(a)&&five_scene_error(a)==FIVE_CONTENT_RESOURCE&&five_scene_state(b)==FIVE_SCENE_READY&&meshes==2&&textures==1);five_scene_unload(a);CHECK(five_project_close(other));fail_material=0;
- low_budget=1;other=five_project_open("project.f5p");low_budget=0;CHECK(other);a=five_scene_begin(other,0);CHECK(!ready(a)&&five_scene_error(a)==FIVE_CONTENT_BUDGET&&meshes==2);five_scene_unload(a);CHECK(five_project_close(other));
+ FiveProject *other=five_project_open("project.f5p");CHECK(other&&five_project_register_builtins(other));a=five_scene_begin(other,0);fail_material=1;CHECK(!ready(a)&&five_scene_error(a)==FIVE_CONTENT_RESOURCE&&five_scene_state(b)==FIVE_SCENE_READY&&meshes==2&&textures==1);five_scene_unload(a);CHECK(five_project_close(other));fail_material=0;
+ low_budget=1;other=five_project_open("project.f5p");low_budget=0;CHECK(other&&five_project_register_builtins(other));a=five_scene_begin(other,0);CHECK(!ready(a)&&five_scene_error(a)==FIVE_CONTENT_BUDGET&&meshes==2);five_scene_unload(a);CHECK(five_project_close(other));
+ other=five_project_open("project.f5p");CHECK(other);a=five_scene_begin(other,0);CHECK(!ready(a)&&five_scene_error(a)==FIVE_CONTENT_REFERENCE&&five_scene_state(b)==FIVE_SCENE_READY);five_scene_unload(a);CHECK(five_project_close(other));
  CHECK(five_content_stats().scenes==1&&five_content_stats().ready==1&&five_content_stats().loading==0);
  five_scene_unload(b);CHECK(!meshes&&!textures&&!sounds&&!materials&&!voices);CHECK(five_project_close(p)&&!stream_active&&!audio_active);
  CHECK(!five_content_stats().projects&&!five_content_stats().scenes&&!five_content_stats().mesh_bytes&&!test_heap_live());
  for(unsigned i=0;i<32;i++)CHECK(!blobs[i].refs);
- return 0;
+ int logic=test_behaviors();if(logic)return logic;CHECK(!test_heap_live());return 0;
 }

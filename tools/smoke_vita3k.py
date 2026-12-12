@@ -61,6 +61,11 @@ def main():
                     for key in ('resource_errors','audio_dropped','audio_underruns','hdr_errors','feature_errors'):assert r[key]==0,(key,r)
                     return r
                 initial=content();assert initial['projects']==1 and initial['scenes_ready']==1 and initial['content_errors']==0 and initial['content_mesh_bytes']==8192 and initial['content_texture_bytes']==4096 and initial['content_audio_bytes']==9600,initial
+                assert initial['logic_actors']==4 and initial['logic_behaviors']==5 and initial['logic_timers']==1 and initial['logic_events_delivered']>0 and initial['logic_callbacks']>0 and initial['logic_events_dropped']==0 and initial['logic_init_failures']==0 and initial['scene_colliders']==2,initial
+                command('input','16 0 0 0 0 0 120');time.sleep(1.3);hidden=content()
+                assert hidden['draw_calls']==initial['draw_calls']-1 and hidden['scene_colliders']==1 and hidden['content_mesh_bytes']==8192 and hidden['logic_actors']==4,hidden
+                command('input','16 0 0 0 0 0 120');time.sleep(1.3);shown=content()
+                assert shown['draw_calls']==initial['draw_calls'] and shown['scene_colliders']==2 and shown['logic_callbacks']>initial['logic_callbacks'] and shown['logic_events_delivered']>initial['logic_events_delivered'],shown
                 command('input','16384 0 0 0 0 0 120');time.sleep(1.5);switched=content();_,changed=command('screenshot')
                 assert switched['scenes']==1 and switched['scenes_ready']==1 and switched['content_mesh_bytes']==initial['content_mesh_bytes'] and switched['voices']==1,switched
                 from PIL import Image,ImageChops,ImageStat
@@ -70,11 +75,11 @@ def main():
                 command('input','512 0 0 0 0 0 120');time.sleep(1.5);failed=content()
                 assert failed['content_errors']==1 and failed['content_last_error']==3 and failed['stream_errors']==1 and failed['scenes_ready']==1 and failed['scenes']==1 and failed['mesh_bytes']==initial['mesh_bytes'],failed
                 command('input','32768 0 0 0 0 0 120');time.sleep(1.5);unloaded=content()
-                assert unloaded['projects']==0 and unloaded['scenes']==0 and unloaded['mesh_bytes']==0 and unloaded['content_texture_bytes']==0 and unloaded['content_audio_bytes']==0 and unloaded['stream_budget']==0,unloaded
+                assert unloaded['projects']==0 and unloaded['scenes']==0 and unloaded['mesh_bytes']==0 and unloaded['content_texture_bytes']==0 and unloaded['content_audio_bytes']==0 and unloaded['stream_budget']==0 and unloaded['logic_actors']==0 and unloaded['logic_behaviors']==0 and unloaded['logic_timers']==0 and unloaded['logic_events_queued']==0,unloaded
                 command('input','32768 0 0 0 0 0 120');time.sleep(1.5);reopened=content();assert reopened['scenes_ready']==1 and reopened['mesh_bytes']==initial['mesh_bytes'],reopened
                 for _ in range(3):command('input','16384 0 0 0 0 0 120');time.sleep(.5)
                 time.sleep(1.2);final=content();assert final['scenes']==1 and final['content_mesh_bytes']==8192 and final['content_texture_bytes']==4096 and final['content_audio_bytes']==9600 and final['voices']==1,final
-                report=dict(mode='project',before=before,screenshot=str(picture),scene_image_delta=visual_delta,telemetry=dict(initial=initial,switched=switched,cancelled=cancelled,corrupt_scene=failed,unloaded=unloaded,reopened=reopened,final=final),physical_vita=False)
+                report=dict(mode='project',before=before,screenshot=str(picture),scene_image_delta=visual_delta,telemetry=dict(initial=initial,event_hidden=hidden,event_shown=shown,switched=switched,cancelled=cancelled,corrupt_scene=failed,unloaded=unloaded,reopened=reopened,final=final),physical_vita=False)
                 (folder/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report));return
             def telemetry():
                 with urlopen('http://127.0.0.1:31338/status',timeout=3) as reply:

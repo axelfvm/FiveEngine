@@ -152,6 +152,16 @@ depois de ele ser removido e registra temporary_package_removed.
 
 ## Preservação e manutenção
 
+O HTTP também publica logic_actors, logic_behaviors, logic_timers,
+logic_events_queued, logic_events_delivered, logic_events_dropped,
+logic_callbacks, logic_init_failures e scene_colliders, agregados das cenas
+vivas. Esses totais diminuem no unload. Um crescimento em drops indica fila
+cheia; init_failures indica falha de construtor. five_logic_stats oferece ainda
+fixed_steps/fixed_skipped, events_discarded e invalid_calls por contexto.
+Pools são reservados na criação; o tick não faz alocações internas, mas o custo
+dos callbacks da aplicação continua sob responsabilidade de seu autor.
+Resultados desta etapa: [Validação da lógica](VALIDACAO-LOGICA.md).
+
 Documente para cada experimento: código/configuração, conteúdo usado, aparelho
 ou emulador, procedimento, métricas e resultado. Preserve evidência necessária,
 mas não guarde cópias de bancos completos e várias builds descartáveis.

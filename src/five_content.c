@@ -3,7 +3,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdint.h>
-_Static_assert(sizeof(FiveAssetRecord)==128&&sizeof(FiveSceneRecord)==112&&sizeof(FiveSceneMaterial)==64&&sizeof(FiveSceneNode)==160&&sizeof(FiveSceneAudio)==32&&sizeof(FiveSceneSettings)==320,"content wire ABI");
+_Static_assert(sizeof(FiveAssetRecord)==128&&sizeof(FiveSceneRecord)==112&&sizeof(FiveSceneMaterial)==64&&sizeof(FiveSceneNode)==160&&sizeof(FiveSceneAudio)==32&&sizeof(FiveSceneSettings)==320&&sizeof(FiveSceneBehavior)==64,"content wire ABI");
 uint32_t five_crc32_step(uint32_t c,const void *data,size_t bytes){
  static const uint32_t t[16]={0,0x1db71064,0x3b6e20c8,0x26d930ac,0x76dc4190,0x6b6b51f4,0x4db26158,0x5005713c,0xedb88320,0xf00f9344,0xd6d6a3e8,0xcb61b38c,0x9b64c2b0,0x86d3d2d4,0xa00ae278,0xbdbdf21c};
  const unsigned char *p=data;while(bytes--){c^=*p++;c=(c>>4)^t[c&15];c=(c>>4)^t[c&15];}return c;
@@ -50,7 +50,10 @@ static int settings_valid(const FiveSceneSettings *s){
 }
 int five_scene_decode(const void *data,size_t bytes,const FiveProjectDescription *p,FiveSceneDescription *out){
  if(!data||!p||!out||bytes<384||bytes>65536||p->asset_count>128)return 0;uint32_t h[16];memcpy(h,data,64);
- if(memcmp(h,"F5S1",4)||h[1]!=1||h[2]!=bytes||h[3]>256||h[4]>64||h[5]>32||h[6]!=64||h[7]!=384||h[8]!=384+h[4]*64||h[9]!=h[8]+h[3]*160||bytes!=h[9]+h[5]*32||!zeros(h+10,6))return 0;
+ if(memcmp(h,"F5S1",4)||(h[1]!=1&&h[1]!=2)||h[2]!=bytes||h[3]>256||h[4]>64||h[5]>32||h[6]!=64||h[7]!=384||h[8]!=384+h[4]*64||h[9]!=h[8]+h[3]*160)return 0;
+ unsigned end=h[9]+h[5]*32;
+ if(h[1]==1){if(bytes!=end||!zeros(h+10,6))return 0;out->behavior_count=0;}
+ else {if(h[10]>256||h[11]!=end||bytes!=end+h[10]*64||!zeros(h+12,4))return 0;out->behavior_count=h[10];memcpy(out->behaviors,(const unsigned char*)data+end,h[10]*64);}
  out->node_count=h[3];out->material_count=h[4];out->audio_count=h[5];memcpy(&out->settings,(const unsigned char*)data+64,320);if(!settings_valid(&out->settings))return 0;
  memcpy(out->materials,(const unsigned char*)data+h[7],h[4]*64);memcpy(out->nodes,(const unsigned char*)data+h[8],h[3]*160);memcpy(out->audio,(const unsigned char*)data+h[9],h[5]*32);
  for(unsigned i=0;i<h[4];i++){FiveSceneMaterial *m=out->materials+i;if(!m->id||m->flags>3||m->reserved||!zeros(m->padding,6)||(m->texture_id&&!asset(p,m->texture_id,2)))return 0;
@@ -66,5 +69,9 @@ int five_scene_decode(const void *data,size_t bytes,const FiveProjectDescription
   for(unsigned j=0;j<i;j++)if(out->nodes[j].id==n->id)return 0;
  }
  unsigned autoplay=0;for(unsigned i=0;i<h[5];i++){FiveSceneAudio *a=out->audio+i;if(!asset(p,a->asset_id,3)||a->flags>3||!zeros(a->padding,4)||!isfinite(a->gain)||a->gain<0||a->gain>4||!isfinite(a->pan)||a->pan< -1||a->pan>1)return 0;if(a->flags&1)autoplay++;}if(autoplay>16)return 0;
+ for(unsigned i=0;i<out->behavior_count;i++){FiveSceneBehavior *b=out->behaviors+i;if(b->node>=out->node_count||!b->type||b->flags>1||b->param_count>8)return 0;
+  for(unsigned k=0;k<8;k++)if(!isfinite(b->params[k])||(k>=b->param_count&&b->params[k]!=0))return 0;
+  unsigned ended=0;for(unsigned k=0;k<4;k++){if(!b->events[k])ended=1;else{if(ended)return 0;for(unsigned j=0;j<k;j++)if(b->events[j]==b->events[k])return 0;}}
+ }
  return 1;
 }

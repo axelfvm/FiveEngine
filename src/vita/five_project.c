@@ -6,15 +6,18 @@
 #include <math.h>
 typedef struct {unsigned refs,state,handle;FiveBlob blob;} AssetSlot;
 typedef struct {FiveSceneMaterial description;FiveMaterial handle;unsigned refs;} MaterialSlot;
-struct FiveProject {FiveProjectDescription description;AssetSlot slots[128];MaterialSlot materials[64];unsigned scenes,reserved[3];char prefix[256];};
+struct FiveProject {FiveProjectDescription description;AssetSlot slots[128];MaterialSlot materials[64];unsigned scenes,reserved[3],type_count;FiveBehaviorType types[32];char prefix[256];};
 struct FiveScene {
  FiveProject *project;FiveSceneDescription description;FiveWorld world;FiveEntity entities[256];FiveMat4 transforms[256];FiveBounds colliders[256];unsigned collider_count;
  FiveMaterial materials[64];unsigned char material_slots[64];FiveVoiceToken voices[32];unsigned char needed[128];
  FiveSceneRecord record;FiveBlob file;FiveSceneState state;FiveContentError error;unsigned decoded,dirty,active;
+ FiveLogic *logic;FiveActor actors[256];uint32_t logic_revision;
 };
 static FiveContentStats totals;static unsigned own_stream,own_audio;
-FiveContentStats five_content_stats(void){return totals;}
+static FiveScene *live_scenes[16];
+FiveContentStats five_content_stats(void){FiveContentStats s=totals;for(unsigned i=0;i<16;i++)if(live_scenes[i]){FiveScene *scene=live_scenes[i];s.colliders+=scene->collider_count;if(scene->logic){FiveLogicStats l=five_logic_stats(scene->logic);s.actors+=l.actors;s.behaviors+=l.behaviors;s.timers+=l.timers;s.event_queue+=l.queued;s.events_delivered+=l.events_delivered;s.event_drops+=l.events_dropped;s.behavior_calls+=l.callbacks;s.behavior_failures+=l.init_failures;}}return s;}
 const FiveProjectDescription *five_project_description(const FiveProject *p){return p?&p->description:NULL;}
+int five_project_register_behavior(FiveProject *p,const FiveBehaviorType *t){if(!p||p->scenes||!t||!t->id||t->state_bytes>128||t->param_bytes>64||p->type_count>=32)return 0;for(unsigned i=0;i<p->type_count;i++)if(p->types[i].id==t->id)return 0;p->types[p->type_count++]=*t;return 1;}
 static int content_path(FiveProject *p,const char *name,char out[512]){
  if(p->prefix[0])return five_data_path(out,512,p->prefix,name);if(strlen(name)>=512)return 0;strcpy(out,name);return 1;
 }
@@ -31,6 +34,8 @@ static void release_assets(FiveScene *s){
  }
 }
 static void clear_scene(FiveScene *s){
+ if(s->logic){five_logic_destroy(s->logic);s->logic=NULL;}memset(s->actors,0,sizeof s->actors);
+ s->collider_count=0;
  five_render_detach_world(&s->world);
  five_audio_release_voices(s->voices,32);memset(s->voices,0,sizeof s->voices);
  five_world_init(&s->world);memset(s->entities,0,sizeof s->entities);
@@ -56,7 +61,8 @@ int five_project_close(FiveProject *p){
 FiveScene *five_scene_begin(FiveProject *p,uint32_t id){
  if(!p||five_runtime_drawing()||p->scenes>=4)return NULL;if(!id)id=p->description.default_scene;
  const FiveSceneRecord *r=NULL;for(unsigned i=0;i<p->description.scene_count;i++)if(p->description.scenes[i].id==id)r=p->description.scenes+i;if(!r)return NULL;
- FiveScene *s=calloc(1,sizeof *s);if(!s)return NULL;s->project=p;s->record=*r;s->state=FIVE_SCENE_LOADING;s->dirty=1;p->scenes++;totals.scenes++;totals.loading++;return s;
+ unsigned index=0;while(index<16&&live_scenes[index])index++;if(index==16)return NULL;
+ FiveScene *s=calloc(1,sizeof *s);if(!s)return NULL;s->project=p;s->record=*r;s->state=FIVE_SCENE_LOADING;s->dirty=1;p->scenes++;totals.scenes++;totals.loading++;live_scenes[index]=s;return s;
 }
 static int plan(FiveScene *s){
  unsigned char need[128]={0};FiveProject *p=s->project;FiveSceneDescription *d=&s->description;
@@ -81,8 +87,11 @@ static int promote(FiveProject *p,unsigned index,const void *data,unsigned bytes
  if(!handle)return 0;slot->handle=handle;slot->state=2;*resident(r->type)+=r->gpu_bytes;return 1;
 }
 static int update_transforms(FiveScene *s){
- if(!s->dirty)return 1;s->collider_count=0;for(unsigned i=0;i<s->description.node_count;i++){
-  FiveSceneNode *n=s->description.nodes+i;s->transforms[i]=n->parent==UINT32_MAX?n->local:five_multiply(s->transforms[n->parent],n->local);
+ uint32_t revision=s->logic?five_logic_revision(s->logic):0;if(!s->dirty&&s->logic_revision==revision)return 1;
+ if(s->logic&&!five_logic_sync(s->logic))return 0;s->collider_count=0;for(unsigned i=0;i<s->description.node_count;i++){
+  FiveSceneNode *n=s->description.nodes+i;const FiveActorData *actor=s->logic?five_actor_get(s->logic,s->actors[i]):NULL;
+  if(s->logic&&(!actor||!actor->effective_enabled)){if(s->entities[i]){five_world_remove(&s->world,s->entities[i]);s->entities[i]=0;}continue;}
+  s->transforms[i]=actor?actor->world:(n->parent==UINT32_MAX?n->local:five_multiply(s->transforms[n->parent],n->local));
   if(!five_content_matrix_valid(s->transforms+i))return 0;
   if(n->flags&2){FiveBounds box={{INFINITY,INFINITY,INFINITY},{-INFINITY,-INFINITY,-INFINITY}};float *lo=&box.min.x,*hi=&box.max.x;
    const float *a=&n->collider.min.x,*b=&n->collider.max.x,*m=s->transforms[i].m;
@@ -90,17 +99,30 @@ static int update_transforms(FiveScene *s){
    s->colliders[s->collider_count++]=box;
   }
   if(s->entities[i]){FiveObject *o=five_world_get(&s->world,s->entities[i]);if(o)o->transform=s->transforms[i];}
- }s->dirty=0;return 1;
+  else if(n->mesh_id){unsigned mat=0;while(mat<s->description.material_count&&s->description.materials[mat].id!=n->material_id)mat++;
+   FiveObject o={.transform=s->transforms[i],.mesh=s->project->slots[asset_index(s->project,n->mesh_id)].handle,.material=s->materials[mat],.bounds=n->bounds,.lod_distance=n->lod_distance,.transparent=s->description.materials[mat].flags&1,.no_shadow=n->flags&1};
+   s->entities[i]=five_world_add(&s->world,&o);if(!s->entities[i])return 0;
+  }
+ }s->dirty=0;s->logic_revision=revision;return 1;
+}
+static int setup_logic(FiveScene *s){
+ FiveLogicConfig config=five_logic_defaults();config.owner=s;s->logic=five_logic_create(&config);if(!s->logic)return 0;five_logic_set_active(s->logic,0);
+ for(unsigned i=0;i<s->project->type_count;i++)if(!five_logic_register(s->logic,s->project->types+i))return 0;
+ for(unsigned i=0;i<s->description.node_count;i++){FiveSceneNode *n=s->description.nodes+i;FiveActorData a={.id=n->id,.parent=n->parent==UINT32_MAX?0:s->actors[n->parent],.local=n->local,.enabled=1};s->actors[i]=five_actor_create(s->logic,&a);if(!s->actors[i])return 0;}
+ for(unsigned i=0;i<s->description.behavior_count;i++){FiveSceneBehavior *r=s->description.behaviors+i;FiveBehavior b=five_behavior_attach(s->logic,s->actors[r->node],r->type,r->params,r->param_count*4);if(!b)return 0;if(!r->flags)five_behavior_set_enabled(s->logic,b,0);for(unsigned k=0;k<4&&r->events[k];k++)if(!five_behavior_listen(s->logic,b,r->events[k]))return 0;}
+ return five_logic_prepare(s->logic);
 }
 void five_scene_update(FiveScene *s,unsigned promotions,unsigned upload_bytes){
- if(!s||five_runtime_drawing()||s->state==FIVE_SCENE_FAILED)return;
+ if(!s||five_runtime_drawing()||(s->logic&&five_logic_busy(s->logic))||s->state==FIVE_SCENE_FAILED)return;
  if(s->state==FIVE_SCENE_READY){if(!update_transforms(s))fail(s,FIVE_CONTENT_FORMAT);return;}
  if(promotions>4)promotions=4;FiveProject *p=s->project;char path[512];
  if(!s->decoded){
   if(!s->file){if(!content_path(p,s->record.path,path)){fail(s,FIVE_CONTENT_FORMAT);return;}s->file=five_stream_request_checked(path,0,s->record.bytes,s->record.crc);if(!s->file)return;}
   FiveStreamState state=five_stream_state(s->file);if(state==FIVE_STREAM_FAILED||state==FIVE_STREAM_INVALID){fail(s,FIVE_CONTENT_IO);return;}if(state!=FIVE_STREAM_READY)return;
   unsigned bytes=0;const void *data=five_stream_data(s->file,&bytes);int ok=five_scene_decode(data,bytes,&p->description,&s->description);five_stream_release(s->file);s->file=0;
-  if(!ok){fail(s,FIVE_CONTENT_FORMAT);return;}if(!plan(s)){fail(s,FIVE_CONTENT_BUDGET);return;}s->decoded=1;
+  if(!ok){fail(s,FIVE_CONTENT_FORMAT);return;}
+  for(unsigned i=0;i<s->description.behavior_count;i++){FiveSceneBehavior *b=s->description.behaviors+i;unsigned t=0;while(t<p->type_count&&p->types[t].id!=b->type)t++;if(t==p->type_count||p->types[t].param_bytes!=b->param_count*4){fail(s,FIVE_CONTENT_REFERENCE);return;}}
+  if(!plan(s)){fail(s,FIVE_CONTENT_BUDGET);return;}s->decoded=1;
  }
  /* One outstanding asset per update path avoids pinning the entire CPU cache. */
  for(unsigned i=0;i<p->description.asset_count;i++)if(s->needed[i]&&p->slots[i].state!=2){
@@ -121,12 +143,8 @@ void five_scene_update(FiveScene *s,unsigned promotions,unsigned upload_bytes){
   s->materials[i]=five_material_create(&d);if(!s->materials[i]){fail(s,FIVE_CONTENT_RESOURCE);return;}
   p->materials[empty]=(MaterialSlot){.description=*r,.handle=s->materials[i],.refs=1};s->material_slots[i]=empty+1;promotions--;
  }
+ if(!setup_logic(s)){fail(s,FIVE_CONTENT_RESOURCE);return;}
  if(!update_transforms(s)){fail(s,FIVE_CONTENT_FORMAT);return;}
- for(unsigned i=0;i<s->description.node_count;i++){FiveSceneNode *n=s->description.nodes+i;if(!n->mesh_id)continue;
-  unsigned mat=0;while(mat<s->description.material_count&&s->description.materials[mat].id!=n->material_id)mat++;
-  FiveObject o={.transform=s->transforms[i],.mesh=p->slots[asset_index(p,n->mesh_id)].handle,.material=s->materials[mat],.bounds=n->bounds,.lod_distance=n->lod_distance,.transparent=s->description.materials[mat].flags&1,.no_shadow=n->flags&1};
-  s->entities[i]=five_world_add(&s->world,&o);if(!s->entities[i]){fail(s,FIVE_CONTENT_RESOURCE);return;}
- }
  s->state=FIVE_SCENE_READY;totals.loading--;totals.ready++;
 }
 FiveSceneState five_scene_state(const FiveScene *s){return s?s->state:FIVE_SCENE_FAILED;}
@@ -136,11 +154,11 @@ const FiveSceneCamera *five_scene_camera(const FiveScene *s){return s&&s->state=
 const FiveSceneSettings *five_scene_settings(const FiveScene *s){return s&&s->state==FIVE_SCENE_READY?&s->description.settings:NULL;}
 const FiveBounds *five_scene_colliders(const FiveScene *s,unsigned *count){if(count)*count=0;if(!s||s->state!=FIVE_SCENE_READY)return NULL;if(count)*count=s->collider_count;return s->colliders;}
 int five_scene_activate(FiveScene *s){
- if(!s||s->state!=FIVE_SCENE_READY||five_runtime_drawing())return 0;FiveSceneSettings *v=&s->description.settings;
+ if(!s||s->state!=FIVE_SCENE_READY||five_runtime_drawing()||five_logic_busy(s->logic))return 0;FiveSceneSettings *v=&s->description.settings;
  if(!five_climate_apply(&v->climate,v->camera.eye)||!five_local_lights_set(v->lights,v->light_count))return 0;
- if(!s->active){unsigned ok=1;for(unsigned i=0;i<s->description.audio_count;i++){FiveSceneAudio *a=s->description.audio+i;if((a->flags&1)&&!s->voices[i]){s->voices[i]=five_sound_play_instance(s->project->slots[asset_index(s->project,a->asset_id)].handle,a->gain,a->pan,a->flags&2);if(!s->voices[i])ok=0;}}s->active=ok;}return s->active;
+ if(!s->active){unsigned ok=1;for(unsigned i=0;i<s->description.audio_count;i++){FiveSceneAudio *a=s->description.audio+i;if((a->flags&1)&&!s->voices[i]){s->voices[i]=five_sound_play_instance(s->project->slots[asset_index(s->project,a->asset_id)].handle,a->gain,a->pan,a->flags&2);if(!s->voices[i])ok=0;}}s->active=ok;}if(s->active)five_logic_set_active(s->logic,1);return s->active;
 }
-void five_scene_deactivate(FiveScene *s){if(!s||five_runtime_drawing())return;five_audio_release_voices(s->voices,32);memset(s->voices,0,sizeof s->voices);s->active=0;}
+void five_scene_deactivate(FiveScene *s){if(!s||five_runtime_drawing()||five_logic_busy(s->logic))return;five_logic_set_active(s->logic,0);five_audio_release_voices(s->voices,32);memset(s->voices,0,sizeof s->voices);s->active=0;}
 void five_scene_draw(FiveScene *s,float aspect){
  if(!s||s->state!=FIVE_SCENE_READY||!isfinite(aspect)||aspect<=0)return;FiveSceneCamera *c=&s->description.settings.camera;
  FiveMat4 vp=five_multiply(five_perspective(c->fov,aspect,c->near_z,c->far_z),five_look_at(c->eye,c->target,c->up));five_world_draw(&s->world,&vp,c->eye);
@@ -150,8 +168,11 @@ uint32_t five_scene_asset(const FiveScene *s,uint32_t id,unsigned type){if(!s||s
 FiveMaterial five_scene_material(const FiveScene *s,uint32_t id){if(s&&s->state==FIVE_SCENE_READY)for(unsigned i=0;i<s->description.material_count;i++)if(s->description.materials[i].id==id)return s->materials[i];return 0;}
 int five_scene_set_transform(FiveScene *s,uint32_t id,const FiveMat4 *local){
  if(!s||s->state!=FIVE_SCENE_READY||five_runtime_drawing()||!five_content_matrix_valid(local))return 0;
- for(unsigned i=0;i<s->description.node_count;i++)if(s->description.nodes[i].id==id){s->description.nodes[i].local=*local;s->dirty=1;return 1;}return 0;
+ for(unsigned i=0;i<s->description.node_count;i++)if(s->description.nodes[i].id==id){if(s->logic&&!five_actor_set_transform(s->logic,s->actors[i],local))return 0;s->description.nodes[i].local=*local;s->dirty=1;return 1;}return 0;
 }
+FiveLogic *five_scene_logic(FiveScene *s){return s&&s->state==FIVE_SCENE_READY?s->logic:NULL;}
+FiveActor five_scene_actor(const FiveScene *s,uint32_t id){return s&&s->state==FIVE_SCENE_READY?five_actor_find(s->logic,id):0;}
+int five_scene_tick(FiveScene *s,float dt){if(!s||s->state!=FIVE_SCENE_READY||!s->active||five_runtime_drawing()||five_logic_busy(s->logic))return 0;if(!five_logic_tick(s->logic,dt)||!update_transforms(s))return 0;return 1;}
 void five_scene_unload(FiveScene *s){
- if(!s||five_runtime_drawing())return;clear_scene(s);s->project->scenes--;totals.scenes--;if(s->state==FIVE_SCENE_LOADING)totals.loading--;else if(s->state==FIVE_SCENE_READY)totals.ready--;free(s);
+ if(!s||five_runtime_drawing()||five_logic_busy(s->logic))return;clear_scene(s);s->project->scenes--;totals.scenes--;if(s->state==FIVE_SCENE_LOADING)totals.loading--;else if(s->state==FIVE_SCENE_READY)totals.ready--;for(unsigned i=0;i<16;i++)if(live_scenes[i]==s)live_scenes[i]=NULL;free(s);
 }

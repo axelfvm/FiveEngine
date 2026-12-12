@@ -163,15 +163,16 @@ def cook(project_file,output):
     mats=project.get('materials',{});prefabs={k:load_json(source(v)) for k,v in project.get('prefabs',{}).items()}
     scene_records=[]
     for scene_name,scene_path in sorted(project.get('scenes',{}).items()):
-        name(scene_name,'scene name');scene=load_json(source(scene_path));flat=[];used_materials=set();used_assets=set()
+        name(scene_name,'scene name');scene=load_json(source(scene_path));flat=[];bindings=[];used_materials=set();used_assets=set()
         fields(scene,'camera environment lights nodes audio','scene')
         def visit(original,parent,parent_path,stack=()):
-            fields(original,'id prefab position rotation scale matrix mesh material children no_shadow lod_distance collider','node')
+            fields(original,'id prefab position rotation scale matrix mesh material children no_shadow lod_distance collider behaviors','node')
             node=dict(original);node_name=name(node.get('id'),'node id');prefab=node.get('prefab')
             if prefab:
                 if prefab not in prefabs or prefab in stack or len(stack)>=16:raise ValueError('Unknown/cyclic prefab: '+str(prefab))
-                template=dict(prefabs[prefab]);template.update({k:v for k,v in node.items() if k not in ('prefab','children')})
+                template=dict(prefabs[prefab]);template.update({k:v for k,v in node.items() if k not in ('prefab','children','behaviors')})
                 template['children']=prefabs[prefab].get('children',[])+node.get('children',[])
+                template['behaviors']=prefabs[prefab].get('behaviors',[])+node.get('behaviors',[])
                 return visit(template,parent,parent_path,stack+(prefab,))
             if node.get('mesh') in mesh_groups:
                 group=dict(node);group.pop('mesh');override=group.pop('material',None)
@@ -200,6 +201,18 @@ def cook(project_file,output):
                 fields(collider,'min max','collider');collision=numbers(collider['min'],3,'collider min')+numbers(collider['max'],3,'collider max')
                 if any(collision[k]>collision[k+3] for k in range(3)):raise ValueError('Inverted collider bounds')
             index=len(flat);flat.append(dict(path=path,id=node_id,parent=parent,mesh=mesh,material=material,matrix=affine(node),bounds=collision,flags=flag(node.get('no_shadow',False),'no_shadow')+(2 if collider is not False else 0),lod=scalar(node.get('lod_distance',0),'LOD distance',0)))
+            for b in node.get('behaviors',[]):
+                fields(b,'type params events enabled','behavior');kind=name(b.get('type'),'behavior type');params=b.get('params',[])
+                if not isinstance(params,list) or len(params)>8:raise ValueError('Behavior expects up to eight float parameters')
+                params=numbers(params,len(params),'behavior params');events=b.get('events',[])
+                if not isinstance(events,list) or len(events)>4 or any(not isinstance(e,str) or not e for e in events) or len(set(events))!=len(events):raise ValueError('Invalid behavior event filters')
+                event_ids=[0xffffffff if e=='*' else uid('event:'+e) for e in events]
+                expected={'rotate':3,'oscillate':6,'event_gate':0,'timer_emit':2}
+                if kind in expected and len(params)!=expected[kind]:raise ValueError('Invalid parameters for builtin '+kind)
+                if kind=='oscillate' and (sum(x*x for x in params[:3])<1e-8 or params[3]<0):raise ValueError('Invalid oscillation')
+                if kind=='timer_emit' and (not events or events[0]=='*' or params[0]<0 or params[0]>86400 or not .001<=params[1]<=86400):raise ValueError('Invalid timer')
+                if len(bindings)>=256:raise ValueError('Scene exceeds 256 behaviors')
+                bindings.append(struct.pack('<4I8f4I',index,uid('behavior:'+kind),flag(b.get('enabled',True),'behavior enabled'),len(params),*(params+[0]*(8-len(params))),*(event_ids+[0]*(4-len(event_ids)))))
             if len(stack)>16:raise ValueError('Hierarchy too deep')
             for child in node.get('children',[]):visit(child,index,path,stack)
         for node in scene.get('nodes',[]):visit(node,0xffffffff,'')
@@ -243,10 +256,12 @@ def cook(project_file,output):
         resident_assets={a['alias_of'] or a['id'] for a in records if a['id'] in used_assets}
         sums={t:sum(a['cost'] for a in records if a['id'] in resident_assets and a['type']==t) for t in (1,2,3)}
         if sums[1]>mesh_budget or sums[2]>texture_budget or sums[3]>audio_budget:raise ValueError('Scene dependency set exceeds budget: '+scene_name)
-        mo=384;no=mo+64*len(material_data);ao=no+160*len(node_data);size=ao+32*len(audio)
-        data=struct.pack('<4s15I',b'F5S1',1,size,len(node_data),len(material_data),len(audio),64,mo,no,ao,*([0]*6))+settings+b''.join(material_data+node_data+audio)
+        mo=384;no=mo+64*len(material_data);ao=no+160*len(node_data);bo=ao+32*len(audio);size=bo+64*len(bindings)
+        version=2 if bindings else 1
+        extension=[len(bindings),bo,0,0,0,0] if bindings else [0]*6
+        data=struct.pack('<4s15I',b'F5S1',version,size,len(node_data),len(material_data),len(audio),64,mo,no,ao,*extension)+settings+b''.join(material_data+node_data+audio+bindings)
         if len(data)>cpu or len(data)>65536:raise ValueError('Scene metadata exceeds budget')
-        path=emit('scenes',data,'.f5s');sid=uid('scene:'+scene_name);scene_records.append(struct.pack('<4I',sid,len(data),zlib.crc32(data),0)+packed_path(path));dependencies[scene_name]=dict(id=sid,path=path,bytes=len(data),crc=zlib.crc32(data),nodes=len(flat),node_ids={n['path']:n['id'] for n in flat},material_ids={m:uid('material:'+m) for m in sorted(used_materials)},materials=len(material_data),assets=sorted(used_assets),budgets=sums)
+        path=emit('scenes',data,'.f5s');sid=uid('scene:'+scene_name);scene_records.append(struct.pack('<4I',sid,len(data),zlib.crc32(data),0)+packed_path(path));dependencies[scene_name]=dict(id=sid,path=path,bytes=len(data),crc=zlib.crc32(data),nodes=len(flat),behaviors=len(bindings),node_ids={n['path']:n['id'] for n in flat},material_ids={m:uid('material:'+m) for m in sorted(used_materials)},materials=len(material_data),assets=sorted(used_assets),budgets=sums)
     if not 1<=len(scene_records)<=32 or project.get('default_scene') not in dependencies:raise ValueError('Invalid scene list/default scene')
     asset_data=[struct.pack('<8I',a['id'],a['type'],a['bytes'],a['crc'],a['cost'],a['width'],a['height'],a['alias_of'])+packed_path(a['path']) for a in records]
     total=64+128*len(asset_data)+112*len(scene_records)

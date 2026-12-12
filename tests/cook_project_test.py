@@ -44,6 +44,18 @@ class CookerTests(unittest.TestCase):
     def test_prefab_cycle_rejected(self):
         self.edit('cube.prefab.json',lambda p:p.update(prefab='cube'))
         with self.assertRaises(ValueError):self.run_cook()
+    def test_prefab_behavior_bindings_are_preserved_and_extended(self):
+        self.edit('gallery.scene.json',lambda p:p['nodes'][1]['children'][0].update(behaviors=[{'type':'rotate','params':[0,1,0],'enabled':False}]))
+        report=self.run_cook();self.assertEqual(report['scenes']['gallery']['behaviors'],6)
+        data=(self.out/report['scenes']['gallery']['path']).read_bytes();self.assertEqual(struct.unpack_from('<I',data,4)[0],2);self.assertEqual(struct.unpack_from('<I',data,40)[0],6)
+    def test_invalid_behavior_parameters_and_timer_rejected(self):
+        self.edit('gallery.scene.json',lambda p:p['nodes'][1].update(behaviors=[{'type':'rotate','params':[1,2]}]))
+        with self.assertRaises(ValueError):self.run_cook()
+        self.edit('gallery.scene.json',lambda p:p['nodes'][1].update(behaviors=[{'type':'timer_emit','params':[0,0],'events':['beat']}]))
+        with self.assertRaises(ValueError):self.run_cook()
+    def test_custom_behavior_names_are_cooked_without_executable_code(self):
+        self.edit('gallery.scene.json',lambda p:p['nodes'][1].update(behaviors=[{'type':'application_custom','params':[1],'events':['hit']}]))
+        report=self.run_cook();self.assertEqual(report['scenes']['gallery']['behaviors'],3)
     def test_duplicate_node_rejected(self):
         self.edit('gallery.scene.json',lambda p:p['nodes'].append(dict(p['nodes'][0])))
         with self.assertRaises(ValueError):self.run_cook()

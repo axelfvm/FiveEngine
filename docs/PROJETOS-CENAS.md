@@ -249,13 +249,13 @@ retornados são emprestados e só permanecem válidos enquanto a cena existir.
 
 ## Formatos e limites
 
-Todos os formatos são little endian, versão 1, com offsets e tamanhos exatos
+Todos os formatos são little endian, com offsets e tamanhos exatos
 validados antes de criar recursos. Não contêm ponteiros nem handles GXM.
 
 | Arquivo | Estrutura |
 | --- | --- |
 | F5P1 | Header de 64 bytes, registros de assets de 128 e cenas de 112 |
-| F5S1 | Header de 64, settings de 320, materiais de 64, nós de 160 e referências de áudio de 32 |
+| F5S1 | Header de 64, settings de 320, materiais de 64, nós de 160 e referências de áudio de 32; v2 acrescenta vínculos de comportamento de 64 bytes |
 | F5M1 | Superfície estática já documentada no manual de sistemas |
 | F5A1 | Magic, versão, frames e canais em quatro u32; depois PCM16 a 48 kHz |
 
@@ -265,12 +265,22 @@ guarda câmera/ambiente/luzes, hierarquia e referências. Campos reservados e
 flags desconhecidas são rejeitados. CRC detecta corrupção acidental; não é
 assinatura digital nem um sistema de confiança para conteúdo malicioso.
 
+F5S1 aceita versões 1 e 2. O cooker usa v1 sem comportamentos e v2 quando
+existem vínculos. Os demais formatos permanecem v1. Cada nó pode declarar
+`behaviors`, com type, params, events e enabled; listas de prefab e instância
+são concatenadas. Registre os tipos C com five_project_register_behavior ou
+five_project_register_builtins antes de iniciar cenas. Na atualização da cena
+ativa, chame five_scene_tick para executar a lógica e sincronizar transformações,
+renderização e colisores. O exemplo usa UP para enviar um evento de visibilidade.
+Veja os contratos e exemplos em [Entidades e comportamentos](ENTIDADES-COMPORTAMENTOS.md).
+
 | Capacidade | Limite |
 | --- | --- |
 | Projetos abertos | 4 |
 | Assets/cenas por projeto | 128 registros lógicos / 32 cenas |
 | Cenas simultâneas por projeto | 4, incluindo staging e falhadas ainda não liberadas |
 | Nós/materiais/áudios por cena | 256 / 64 / 32; no máximo 16 autoplay |
+| Comportamentos/eventos/timers por cena | 256 / 128 mensagens enfileiradas / 64 timers |
 | Luzes locais | 4 |
 | Metadados de projeto ou cena | Até 64 KiB e dentro do budget de streaming |
 | Recursos GPU | Continuam sujeitos aos pools globais da engine e à memória física |
@@ -295,7 +305,7 @@ memória compartilhada e áudio, rejeita uma cena corrompida sem perder a atual
 e verifica que fechar o projeto zera os recursos que ele possui. Isso não
 substitui medir uploads/decodes e cenas grandes no Vita físico.
 
-Editor visual, glTF/FBX, rigs/clips cozinhados, componentes de gameplay,
+Editor visual, glTF/FBX, rigs/clips cozinhados, VM de scripts,
 particionamento espacial automático, hot reload e empacotamento externo de
 produção permanecem fora desta etapa. O que já existe é uma base funcional
 de projetos/cenas por arquivos, não um editor ou uma VM de comportamentos.

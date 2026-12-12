@@ -218,6 +218,8 @@ certificação de imagem correta. [Operação](OPERACAO.md) detalha o JSON HTTP.
 | `five_project_open` | Abre F5P1 por nome relativo à raiz do runtime; retorna contexto ou NULL; engine ativa, fora de draw |
 | `five_project_description` | Descrição emprestada e somente leitura; NULL para projeto NULL |
 | `five_project_close` | Libera projeto sem cenas vivas; retorna 0 se ainda existirem cenas/chamada inválida |
+| `five_project_register_behavior` | Registra tipo C antes de iniciar cenas; descritor copiado, user emprestado; máximo 32 tipos |
+| `five_project_register_builtins` | Registra rotate, oscillate, event_gate e timer_emit |
 | `five_scene_begin` | Cria carga; ID zero usa a cena padrão; NULL para ID inexistente ou falta de capacidade |
 | `five_scene_update` | Avança carga com até quatro promoções e orçamento de bytes; em READY, atualiza hierarquia/colisores dirty |
 | `five_scene_state` | LOADING, READY ou FAILED; NULL equivale a FAILED |
@@ -230,6 +232,9 @@ certificação de imagem correta. [Operação](OPERACAO.md) detalha o JSON HTTP.
 | `five_scene_deactivate` | Para só autoplay dessa cena e permite reativação; conserva assets, sem restaurar outro ambiente |
 | `five_scene_draw` | Desenha com câmera do arquivo e aspect positivo; não faz uploads durante draw |
 | `five_scene_entity` | ID persistente de nó para FiveEntity; grupos/IDs desconhecidos retornam zero |
+| `five_scene_logic` | Contexto lógico emprestado em READY; não destruir manualmente |
+| `five_scene_actor` | ID persistente de nó para FiveActor, incluindo grupos; zero se inexistente |
+| `five_scene_tick` | Executa lógica da cena ativa READY fora de draw e sincroniza renderização/colisores; dt finito entre 0 e 1 s |
 | `five_scene_asset` | Handle emprestado de asset necessário/pronto com tipo conferido; resolve aliases; não destruir |
 | `five_scene_material` | Material emprestado por ID, ou zero |
 | `five_scene_set_transform` | Atualiza local affine válida por ID, fora de draw; marca hierarquia dirty |
@@ -244,9 +249,61 @@ por projeto, 128 registros de assets/32 cenas por projeto e até 256 nós,
 FiveSceneState usa FIVE_SCENE_LOADING=1, READY=2 e FAILED=3. FiveContentError
 usa OK=0, FORMAT=1, REFERENCE=2, IO=3, BUDGET=4 e RESOURCE=5, com prefixo
 FIVE_CONTENT_. Referências inválidas no arquivo atualmente resultam em FORMAT;
-REFERENCE está reservado para diagnóstico específico futuro.
+REFERENCE identifica, por exemplo, tipo de comportamento não registrado ou
+parâmetros incompatíveis durante a preparação da cena.
 
 FiveContentStats contém projects, scenes, loading, ready, errors, mesh_bytes,
 texture_bytes, audio_bytes e last_error. Os bytes não incluem todos os
 metadados CPU, materiais ou overhead do driver. Erros são acumulados no
 processo. [Projetos e cenas](PROJETOS-CENAS.md) explica formatos e ownership.
+
+Também contém actors, behaviors, timers, event_queue, events_delivered,
+event_drops, behavior_calls, behavior_failures e colliders,
+agregados das cenas vivas. Não são contadores globais permanentes.
+
+## Entidades, comportamentos e eventos
+
+Inclua five_behavior.h. FiveActor, FiveBehavior e FiveTimer são handles de
+64 bits; zero indica falha/ausência. São tipados por contexto e geração:
+não persista nem compare handles entre cenas. Todas as chamadas ocorrem na
+thread da aplicação. Consulte [o guia completo](ENTIDADES-COMPORTAMENTOS.md)
+para ordem dos callbacks, payload, reentrância, budgets e exemplos JSON/C.
+
+| Função | Contrato |
+| --- | --- |
+| `five_logic_defaults` | Configuração padrão com limites fixos e passo de 1/60 s |
+| `five_logic_bytes` | Tamanho necessário para armazenamento manual, independente dos limites configurados |
+| `five_logic_init` | Inicializa memória do chamador alinhada a 16 bytes; não transfere sua propriedade |
+| `five_logic_create` | Aloca e inicializa um contexto; NULL se inválido/sem memória |
+| `five_logic_destroy` | Destrói componentes e libera memória somente quando possuída; rejeita reentrância |
+| `five_logic_busy` | Indica execução de callbacks/tick/prepare; não é um lock entre threads |
+| `five_logic_set_active` | Pausa/retoma contexto, incluindo relógio dos timers; disable/enable conforme elegibilidade |
+| `five_logic_register` | Copia descritor C validado; estado até 128 bytes, parâmetros até 64; user emprestado |
+| `five_logic_register_builtins` | Registra os quatro comportamentos padrão em contexto manual |
+| `five_logic_prepare` | Executa construtores pendentes; não inicia gameplay nem atualiza componentes |
+| `five_logic_tick` | Processa lifecycle, eventos, fixed e update com dt finito entre 0 e 1 s; sem alocação interna |
+| `five_logic_sync` | Recalcula hierarquia dirty sem executar callbacks |
+| `five_logic_revision` | Revisão para detectar alterações de atores/transformações; não é contador de frames |
+| `five_logic_stats` | Snapshot de capacidades usadas e contadores; contexto inválido retorna zeros |
+| `five_actor_create` | Copia descrição, valida ID/parent/matriz, retorna handle; user é emprestado |
+| `five_actor_get` | Dados somente leitura emprestados; NULL para handle inválido |
+| `five_actor_find` | Busca ID persistente não zero no contexto, ou retorna zero |
+| `five_actor_destroy` | Remove ator e descendentes, componentes e timers associados; limpeza diferida em callbacks |
+| `five_actor_set_transform` | Atualiza matriz local affine finita e marca hierarquia dirty |
+| `five_actor_set_parent` | Define parent válido ou zero; rejeita ciclos; preserva matriz local |
+| `five_actor_set_enabled` | Define ativação local, herdada pelos descendentes |
+| `five_actor_set_tags` | Atualiza máscara de tags da aplicação |
+| `five_behavior_attach` | Copia parâmetros de tamanho exato do tipo registrado; inicia no próximo ponto seguro |
+| `five_behavior_remove` | Remove componente; disable/destroy uma vez conforme lifecycle |
+| `five_behavior_set_enabled` | Pausa/retoma componente; start ocorre uma única vez |
+| `five_behavior_listen` | Inscreve tipo de evento ou FIVE_EVENT_ANY; máximo quatro filtros |
+| `five_behavior_unlisten` | Remove filtro; alterações durante dispatch só valem no próximo ponto seguro |
+| `five_event_post` | Copia evento para FIFO; target zero faz broadcast; retorna 0 se inválido/fila cheia |
+| `five_timer_start` | Agenda evento com owner opcional; intervalo zero é one-shot; repetição mínima 0,001 s |
+| `five_timer_cancel` | Cancela timer válido e suas mensagens ainda pendentes |
+
+FiveEventData transporta 16 bytes sem ownership de ponteiros. Eventos produzidos
+por callbacks são processados no próximo tick. Timers atrasados agrupam disparos,
+sem rajadas de catch-up. O máximo de passos fixos evita espiral de atraso;
+fixed_skipped informa passos descartados. Callbacks C são código da aplicação:
+suas alocações e tempo de execução não são limitados pela engine.

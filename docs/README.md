@@ -14,6 +14,7 @@ como disponíveis.
 | Entender o ciclo de execução, threads e propriedade dos recursos | [Arquitetura](ARQUITETURA.md) |
 | Trabalhar com arquivos, streaming, áudio, cena e simulação | [Recursos e sistemas](SISTEMAS.md) |
 | Carregar projetos/cenas, instanciar prefabs e preparar dependências | [Projetos e pipeline de assets](PROJETOS-CENAS.md) |
+| Criar entidades lógicas, comportamentos C, eventos e temporizadores | [Entidades e comportamentos](ENTIDADES-COMPORTAMENTOS.md) |
 | Configurar materiais, sombras, luzes, GPU skinning, água, clima e HDR | [Guia de renderização](RENDERIZACAO.md) |
 | Consultar todas as funções públicas e seus contratos | [Referência da API](API.md) |
 | Investigar erros, medir custos e executar os testes | [Desempenho e diagnóstico](OPERACAO.md) |
@@ -31,6 +32,7 @@ sistema que o introduziu.
 | Aplicação | Callbacks, entrada, controle de saída, temporização | Um backend Vita; sem editor visual |
 | Geometria e materiais | Malhas coloridas/texturizadas, PNG, transparência, iluminação | Sem normal/specular maps |
 | Cena e streaming | Projetos/cenas por arquivos, prefabs, hierarquia, cache e células | Pipeline estático OBJ/PNG/WAV; particionamento espacial explícito |
+| Lógica | Entidades com handles, componentes C, eventos e timers; vínculos por arquivos | Capacidades fixas; sem VM de scripts ou consultas por arquétipo |
 | Áudio | PCM/WAV, vozes, pan, ganho e repetição | 48 kHz; sem música comprimida em streaming |
 | Renderização opcional | Sombra direcional, luzes locais, GPU skinning, água e HDR | Custos e capacidades configuráveis |
 | Clima | Curvas de horário, transições, luz, neblina e exposição | Chuva/vento/temperatura são parâmetros; sem precipitação desenhada |
