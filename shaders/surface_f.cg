@@ -1,0 +1,32 @@
+uniform sampler2D tex:TEXUNIT0;
+uniform sampler2D shadowTex:TEXUNIT1;
+uniform float4 tint,ambient,directColor,lightDirection,controls;
+uniform float4 lightPos[4],lightRGB[4],lightCone[4],shadowControl,fog,eye;
+float compareShadow(float2 uv,float depth){float2 rg=tex2D(shadowTex,uv).rg;return depth<=rg.r+rg.g/255?1:0;}
+float4 main(float2 uv:TEXCOORD0,float3 normal:TEXCOORD1,float3 point:TEXCOORD2,float4 shadow:TEXCOORD3):COLOR0{
+ float4 c=tex2D(tex,uv)*tint;
+ if(c.a<controls.x)discard;
+ float3 n=normalize(normal);
+ float visibility=1;
+ if(shadowControl.x>.5&&shadow.w>0){float3 p=shadow.xyz/shadow.w;float2 st=float2(p.x*.5+.5,.5-p.y*.5);float d=p.z*.5+.5-shadowControl.y;
+  if(st.x>=0&&st.x<=1&&st.y>=0&&st.y<=1&&d>=0&&d<=1){
+   float lit=compareShadow(st,d);
+   if(shadowControl.w>0){float2 o=shadowControl.ww*.5;lit=(compareShadow(st-o,d)+compareShadow(st+o,d)+compareShadow(st+float2(o.x,-o.y),d)+compareShadow(st+float2(-o.x,o.y),d))*.25;}
+   visibility=1-shadowControl.z*(1-lit);
+  }
+ }
+ float3 illumination=ambient.rgb+directColor.rgb*(max(dot(n,lightDirection.xyz),0)*visibility);
+ for(int i=0;i<4;i++)if(i<controls.w){float3 d=lightPos[i].xyz-point;float len=max(length(d),.0001);float3 l=d/len;
+  float a=saturate(1-len/lightPos[i].w);a*=a;
+  if(lightCone[i].w> -1.5){float cone=saturate((dot(-l,lightCone[i].xyz)-lightCone[i].w)/max(1-lightCone[i].w,.0001));a*=cone*cone;}
+  illumination+=lightRGB[i].rgb*(a*max(dot(n,l),0));
+ }
+ float3 linear=pow(max(c.rgb,0),2.2)*illumination+c.rgb*controls.y;
+ if(eye.w>.5){float3 view=normalize(eye.xyz-point);float f=pow(1-saturate(dot(n,view)),5);
+  linear=lerp(linear,pow(max(fog.rgb,0),2.2),.12+.55*f);
+  float3 h=normalize(view+lightDirection.xyz);linear+=directColor.rgb*pow(saturate(dot(n,h)),32)*.4*visibility;
+ }
+ float mist=1-exp(-fog.w*length(eye.xyz-point));linear=lerp(linear,pow(max(fog.rgb,0),2.2),saturate(mist));
+ if(controls.z>.5)return float4(linear,c.a);
+ return float4(pow(saturate(linear),1/2.2),c.a);
+}

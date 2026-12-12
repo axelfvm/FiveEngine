@@ -1,0 +1,15 @@
+uniform sampler2D tex:TEXUNIT0;
+uniform float4 reduction;
+float4 main(float2 uv:TEXCOORD0):COLOR0{
+ float2 base=floor(uv*reduction.z)*4;float2 total=0;
+ for(int y=0;y<4;y++)for(int x=0;x<4;x++){
+  float2 p=base+float2(x,y);float valid=p.x<reduction.x&&p.y<reduction.y?1:0;
+  float4 c=tex2D(tex,(p+.5)/reduction.xy);
+
+  if(valid>.5){
+   if(reduction.w>.5){float lum=dot(c.rgb,float3(.2125,.7154,.0721));if(lum>=0&&lum<=65504)total+=float2(lum,1);}
+   else if(c.r>=0&&c.r<=65504&&c.g>=0&&c.g<=1)total+=c.rg;
+  }
+ }
+ return float4(total/16,0,1);
+}

@@ -1,0 +1,103 @@
+"""Run the standalone sample in a private native-bridge Vita3K profile."""
+import argparse,json,os,subprocess,time,uuid,zipfile
+from urllib.request import urlopen
+from pathlib import Path
+from build import ROOT,OUT,PACKAGE
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--exe',type=Path,required=True)
+    parser.add_argument('--firmware',type=Path,required=True,help='Existing Vita3K profile with installed vs0/os0 firmware')
+    args=parser.parse_args();exe=args.exe.resolve();firmware=args.firmware.resolve()
+    folder=OUT/'smoke';pref=folder/'pref';mail=folder/'mail'
+    for name in ('vs0','os0','sa0'):
+        source=firmware/name;destination=pref/name
+        if not source.is_dir():raise ValueError('Firmware directory missing: '+str(source))
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        if not destination.exists():destination.symlink_to(source,target_is_directory=True)
+        if destination.resolve()!=source.resolve():raise ValueError('Unexpected firmware link')
+    (pref/'ux0/user/00').mkdir(parents=True,exist_ok=True);mail.mkdir(parents=True,exist_ok=True)
+    with zipfile.ZipFile(PACKAGE) as package:
+        for name in package.namelist():
+            target=pref/'ux0/app/FIVEN0001'/name
+            if not target.resolve().is_relative_to((pref/'ux0/app/FIVEN0001').resolve()):raise ValueError('Invalid package path')
+            target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(package.read(name))
+    import yaml
+    config=folder/'config.yml'
+    config.write_text(yaml.safe_dump({'pref-path':str(pref.resolve())+os.sep,'backend-renderer':'Vulkan',
+        'log-level':2,'archive-log':False,'audio-volume':0,'show-live-area-screen':False,
+        'boot-apps-full-screen':False,'discord-rich-presence':False}))
+    env=dict(os.environ,VITA3K_MCP_DIR=str(mail.resolve()),PATH=str(exe.parent)+os.pathsep+os.environ['PATH'])
+    def command(op,arg='',timeout=10,observe=None):
+        key=uuid.uuid4().hex;request=mail/(key+'.req');response=mail/(key+'.json')
+        pending=mail/(key+'.pending');pending.write_text(f'{op} {int((time.time()+timeout)*1000)} {arg}\n');pending.replace(request)
+        if observe:observe()
+        deadline=time.monotonic()+timeout
+        while not response.exists():
+            if process.poll() is not None:raise RuntimeError('Emulator exited; inspect process.log')
+            if time.monotonic()>deadline:raise TimeoutError(op)
+            time.sleep(.05)
+        result=json.loads(response.read_text());assert result.get('ok'),result
+        return result,mail/(key+'.png')
+    with (folder/'process.log').open('wb') as log:
+        process=subprocess.Popen([str(exe),'--frontend','sdl','-c',str(config.resolve()),'-f','-r','FIVEN0001'],
+            cwd=folder,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        try:
+            time.sleep(8)
+            before,_=command('status');_,picture=command('screenshot')
+            def telemetry():
+                with urlopen('http://127.0.0.1:31338/status',timeout=3) as reply:
+                    result=json.load(reply)
+                assert result.get('sample',0)>0,result
+                for key in ('resource_errors','stream_errors','audio_dropped','audio_underruns','hdr_errors','feature_errors'):
+                    assert result[key]==0,(key,result)
+                assert result['stream_pending']==0,result
+                return result
+            initial=telemetry();assert initial['hdr_ready']==1 and initial['mesh_bytes']>8192,initial
+            assert initial['shadow_updates']>0 and initial['shadow_draws']>0 and initial['skin_draws']>0 and initial['water_draws']>0 and initial['local_lights']==2 and initial['shadow_bytes']==256*256*4,initial
+            command('input','0 0 1 0 0 0 500')
+            command('input','16384 0 0 0 0 0 120');time.sleep(1.2)
+            command('input','4096 0 0 0 0 0 120');time.sleep(1.5)
+            hdr_off=telemetry();assert hdr_off['hdr_ready']==0,hdr_off
+            command('input','4096 0 0 0 0 0 120');time.sleep(1.5)
+            restored=telemetry();assert restored['hdr_ready']==1 and restored['audio_frames']>initial['audio_frames'],restored
+            samples=[]
+            command('input','8192 0 0 0 0 0 3000',observe=lambda:(time.sleep(1.6),samples.append(telemetry())))
+            unloaded=samples[0];assert unloaded['mesh_bytes']==initial['mesh_bytes']-4096,unloaded
+            time.sleep(2);reloaded=telemetry();assert reloaded['mesh_bytes']==initial['mesh_bytes'],reloaded
+            command('input','32768 0 0 0 0 0 120');time.sleep(1.5)
+            disabled=telemetry();assert disabled['shadow_bytes']==0 and disabled['local_lights']==0,disabled
+            time.sleep(1.2);disabled_again=telemetry();assert disabled_again['water_draws']==disabled['water_draws'] and disabled_again['shadow_updates']==disabled['shadow_updates'] and disabled_again['skin_draws']>disabled['skin_draws'],disabled_again
+            command('input','32768 0 0 0 0 0 120');time.sleep(1.5)
+            enabled=telemetry();assert enabled['shadow_bytes']==256*256*4 and enabled['local_lights']==2 and enabled['water_draws']>disabled['water_draws'],enabled
+            # Freeze procedural time and use LDR for deterministic pixel comparisons.
+            command('input','1 0 0 0 0 0 120');command('input','4096 0 0 0 0 0 120');time.sleep(.3)
+            _,shadow_on=command('screenshot')
+            command('input','512 0 0 0 0 0 120');time.sleep(.3);_,shadow_off=command('screenshot')
+            command('input','64 0 0 0 0 0 120');time.sleep(.3);_,cpu_skin=command('screenshot')
+            command('input','256 0 0 0 0 0 120');time.sleep(.3);_,night=command('screenshot')
+            from PIL import Image,ImageChops,ImageStat
+            def difference(a,b):
+                with Image.open(a) as first,Image.open(b) as second:
+                    delta=ImageChops.difference(first.convert('RGB'),second.convert('RGB'))
+                    return sum(ImageStat.Stat(delta).mean)/3
+            visual=dict(shadows_mean_delta=difference(shadow_on,shadow_off),skin_cpu_gpu_mean_error=difference(shadow_off,cpu_skin),climate_mean_delta=difference(cpu_skin,night))
+            assert visual['shadows_mean_delta']>.01,visual
+            assert visual['skin_cpu_gpu_mean_error']<.15,visual
+            assert visual['climate_mean_delta']>1,visual
+            command('input','256 0 0 0 0 0 120');time.sleep(.2);_,lights_on=command('screenshot')
+            command('input','16 0 0 0 0 0 120');time.sleep(.2);_,lights_off=command('screenshot')
+            visual['local_lights_mean_delta']=difference(lights_on,lights_off);assert visual['local_lights_mean_delta']>.1,visual
+            command('input','32 0 0 0 0 0 120');time.sleep(.2);_,waves=command('screenshot')
+            visual['water_waves_mean_delta']=difference(lights_off,waves);assert visual['water_waves_mean_delta']>.01,visual
+            command('input','16 0 0 0 0 0 120');command('input','64 0 0 0 0 0 120');command('input','512 0 0 0 0 0 120');command('input','4096 0 0 0 0 0 120');time.sleep(1.3)
+            final=telemetry();assert final['hdr_ready']==1 and final['shadow_bytes']>0,final
+            after,_=command('status')
+            report=dict(before=before,after=after,screenshot=str(picture),captures=dict(shadow_on=str(shadow_on),shadow_off=str(shadow_off),cpu_skin=str(cpu_skin),night=str(night),lights_on=str(lights_on),lights_off=str(lights_off),waves=str(waves)),visual_comparison=visual,telemetry=dict(initial=initial,hdr_off=hdr_off,restored=restored,unloaded=unloaded,reloaded=reloaded,features_disabled=disabled_again,features_enabled=enabled,final=final),external_game_data=False,physical_vita=False)
+            (folder/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
+        finally:
+            if process.poll() is None:
+                try:command('stop',timeout=5);process.wait(timeout=8)
+                except Exception:process.terminate();process.wait(timeout=5)
+
+if __name__=='__main__':main()

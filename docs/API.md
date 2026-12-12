@@ -1,0 +1,202 @@
+# Referência da API pública
+
+[Índice do manual](README.md)
+
+As assinaturas completas e layouts estão em [five.h](../include/five.h) e
+[five_systems.h](../include/five_systems.h). Esta página cobre todas as funções
+públicas atuais e descreve resultados, uso e restrições. Funções de src/internal
+e detalhes dos shaders não são uma API estável para aplicações.
+
+## Convenções de retorno e execução
+
+Criação de recurso retorna handle não zero quando aceita. Funções booleanas
+retornam 1/0. Consultas de ponteiro retornam NULL quando não há resultado
+válido. Funções void podem rejeitar operação inválida sem efetuar a mudança;
+os contadores não cobrem de maneira uniforme toda rejeição possível. Portanto,
+zero erros não comprova que todos os pedidos da aplicação tiveram sucesso.
+
+Forneça números finitos em todas as operações. Nem todo helper de matemática
+faz uma validação completa de NaN/Inf; não use uma matriz devolvida como
+substituto da validação dos dados da aplicação.
+
+Use criação/destruição em load/update/unload na thread principal; desenhos em
+draw. Helpers puramente CPU podem ser usados fora do renderer com dados
+próprios. Não compartilhe estado mutável dos serviços entre threads externas.
+
+## Aplicação, entrada e matemática
+
+| Função | Contrato |
+| --- | --- |
+| `five_run` | Inicializa backend e executa callbacks; 0 ao encerrar normalmente, 1 para configuração inválida/execução já ativa, 2 para falha inicial do renderer, 3 para load malsucedido |
+| `five_quit` | Solicita saída do loop; não destrói imediatamente todos os recursos no ponto da chamada |
+| `five_stats` | Ponteiro para estatísticas internas; trate como somente leitura |
+| `five_axis` | Normaliza byte de analógico em -1..1 com deadzone; neutro em 128 |
+| `five_identity` | Matriz identidade 4x4 |
+| `five_multiply` | Produto a*b por convenção column-major |
+| `five_translation` | Matriz de translação |
+| `five_rotation_y` | Rotação no eixo Y, em radianos |
+| `five_perspective` | Projeção com 0<fov<3,14159 radianos, aspect>0, near>0 e far>near; violar essas condições produz matriz zero |
+| `five_orthographic` | Projeção com right>left, top>bottom, near>=0 e far>near, valores finitos; inválida produz matriz zero |
+| `five_look_at` | Matriz de visão a partir de olho/alvo/up; orientação degenerada devolve identidade |
+| `five_ray_bounds` | Ray/AABB até max_distance; sucesso escreve t se distance não for NULL |
+| `five_data_path` | Junta raiz e nome relativo, respeitando capacity e rejeitando traversal/caminhos absolutos |
+
+FiveInput.held indica botões ativos; pressed e released representam transições
+desde a leitura anterior. Os bits são FIVE_UP, FIVE_DOWN, FIVE_LEFT,
+FIVE_RIGHT, FIVE_CROSS, FIVE_CIRCLE, FIVE_SQUARE, FIVE_TRIANGLE, FIVE_L,
+FIVE_R, FIVE_START e FIVE_SELECT. Eles não são os valores nativos do SDK.
+move_x/move_y e look_x/look_y são normalizados; inverter Y é escolha da aplicação.
+
+FiveConfig contém data_root, fps (30 ou 60), deadzone (0 inclusivo até 1
+exclusivo) e clear_color. FiveApplication contém load, update, draw, unload
+e user; draw é obrigatório. Cores empacotadas usam FIVE_RGBA(r,g,b,a), com
+canais inteiros 0..255, no formato little endian RGBA.
+
+## Recursos e desenho básico
+
+| Função | Contrato |
+| --- | --- |
+| `five_mesh_create` | Copia malha colorida indexada; triângulos, até 65535 vértices/índices |
+| `five_mesh_destroy` | Libera malha residente após esperar leitores GPU; handle precisa ser válido |
+| `five_mesh_draw` | Desenha malha colorida com matriz model_view_projection pronta; não aceita a malha de superfície/skinning |
+| `five_texture_load` | Carrega PNG pelo nome relativo, síncrono |
+| `five_texture_rgba` | Copia pixels RGBA para textura; width/height positivos, até 4096 por dimensão |
+| `five_texture_destroy` | Libera textura válida sem materiais retendo-a; espera a GPU |
+| `five_sprite_draw` | Desenha textura em x/y de tela com escala x/y |
+| `five_rectangle` | Desenha retângulo de tela colorido |
+
+FiveMesh é usado pelos diferentes tipos de malha, mas a função de desenho
+precisa corresponder ao tipo criado. Não há conversão automática entre tipos.
+As 64 posições de malhas são compartilhadas entre coloridas, superfícies,
+skinning e água. Há 64 posições de texturas e 64 de materiais; isso não é
+um orçamento agregado em bytes para todas as texturas.
+
+## Superfícies, iluminação e recursos avançados
+
+| Função | Contrato |
+| --- | --- |
+| `five_material_create` | Copia FiveMaterialDesc, retém textura e retorna FiveMaterial |
+| `five_material_destroy` | Remove material válido e solta referência de textura |
+| `five_surface_create` | Cria superfície estática de FiveSurfaceVertex com índices de triângulos |
+| `five_surface_from_memory` | Decodifica buffer F5M1 completo e alinhado a quatro bytes |
+| `five_surface_load` | Loader síncrono F5M1, nome relativo, até 3 MiB de arquivo |
+| `five_surface_draw` | Desenha superfície com material, model e view_projection separados |
+| `five_lighting_set` | Copia iluminação ambiente/direcional, normaliza direção não nula |
+| `five_local_lights_set` | Copia até quatro pontos/spots; NULL,0 desabilita; falha preserva a seleção anterior |
+| `five_skin_mesh_create` | Cria bind mesh de FiveGpuSkinVertex com paleta declarada de 1..64 ossos |
+| `five_skin_mesh_draw` | Desenha bind mesh com paleta FiveBone cujo total corresponde à criação |
+| `five_water_create` | Cria grid residente de FiveWaterConfig, até 64x64 células e quatro ondas |
+| `five_water_draw` | Desenha água com model derivado de center e tempo em ±100000 s |
+| `five_water_sample` | Consulta CPU da mesma fórmula de ondas; escreve altura e normal em ponteiros obrigatórios |
+| `five_climate_sample` | Amostra até 64 chaves válidas/ordenadas, com ciclo de 24 horas |
+| `five_climate_blend` | Mistura duas chaves com peso finito em 0..1; normaliza direção da luz |
+| `five_climate_transition` | Agenda alvo/duração a partir de state.current válido; duração zero aplica de imediato |
+| `five_climate_step` | Avança transição com dt finito não negativo; atualiza current |
+| `five_climate_apply` | Aplica chave/posição da câmera ao renderer, fora de draw |
+| `five_shadow_configure` | Configura/aloca alvo; NULL desliga; falha de nova alocação preserva configuração antiga |
+| `five_shadow_scene` | Empresta mundo e copia light_view_projection; world NULL desanexa e invalida a sombra |
+| `five_render_features_stats` | Retorna contadores de sombras/skinning/água, seleção local, memória de cor e erros |
+| `five_hdr_defaults` | Retorna valores padrão de FiveHdrConfig sem habilitar o efeito |
+| `five_hdr_configure` | Inicializa/recria HDR; NULL desabilita; requer renderer ativo, fora de draw |
+| `five_hdr_camera_cut` | Solicita reinício da adaptação da exposição |
+| `five_hdr_stats` | Retorna enabled, ready, frames, errors e meter_updates |
+
+FiveMaterialDesc: texture, tint RGBA float, emission, alpha_cutoff,
+transparent e double_sided. FiveLighting: direction, ambient RGB e color RGB.
+FiveLocalLight: position, direction, color RGB, radius, intensity e cone_cos.
+
+FiveWave: direction_x/z, amplitude, wavelength, speed e phase.
+FiveWaterConfig: center, width/depth, columns/rows, wave_count e waves[4].
+FiveClimateKey: hour, lighting, fog RGB/density, wind_x/z, rain, temperature
+e exposure_bias. FiveClimateTransition mantém from/to/current e elapsed/duration.
+As unidades, curvas, limites e exemplos estão em [Renderização](RENDERIZACAO.md).
+
+## Streaming
+
+| Função | Contrato |
+| --- | --- |
+| `five_stream_start` | Inicia worker/cache com orçamento entre 65536 e 128*1024*1024 bytes; serviço deve estar parado |
+| `five_stream_request` | Requisita nome/offset/bytes; retorna blob retido ou zero se inválido/sem capacidade |
+| `five_stream_state` | Retorna estado do handle, INVALID para referência inválida |
+| `five_stream_data` | Ponteiro de blob READY ainda retido; size opcional recebe bytes; NULL nos outros casos |
+| `five_stream_release` | Libera uma retenção; não use mais o ponteiro daquele pedido |
+| `five_stream_stats` | Consulta orçamento, bytes usados, leituras, erros, expulsões e pendências |
+| `five_stream_shutdown` | Solicita parada, espera worker e libera o cache |
+| `five_world_stream_init` | Inicializa controlador novo/encerrado com mundo/descrições emprestados, 1..32 células e orçamento GPU >=4096 |
+| `five_world_stream_update` | Decide distância, descarrega, requisita e promove até uploads_per_update, limitado a quatro |
+| `five_world_stream_shutdown` | Remove entidades das células, destrói suas malhas, libera blobs e zera controlador |
+
+FiveStreamState: INVALID, QUEUED, READING, READY ou FAILED, prefixados por
+FIVE_STREAM_. FiveStreamStats.reads conta tentativas de fread por bloco,
+não quantidade de arquivos nem velocidade em bytes/s. O orçamento conta
+buffers reservados, inclusive pendentes ou mantidos no cache.
+
+FiveCellDesc contém name, offset, bytes, center, load_distance,
+unload_distance e object. FiveCellState guarda blob/mesh/entity, gpu_bytes
+e failed. FiveWorldStream guarda referências, capacidade e estados; a aplicação
+não deve alterar diretamente esses estados durante sua operação.
+
+## Áudio
+
+| Função | Contrato |
+| --- | --- |
+| `five_audio_start` | Abre saída estéreo 48 kHz e worker; requer runtime ativo e serviço parado |
+| `five_sound_create` | Copia PCM16 mono/estéreo; frames positivo até 48000*120, canais 1/2 e orçamento total de 8 MiB |
+| `five_sound_load_wav` | Lê WAV PCM16/48 kHz mono/estéreo de forma síncrona |
+| `five_sound_play` | Enfileira reprodução; gain 0..4, pan -1..1, loop zero/não zero |
+| `five_sound_stop` | Enfileira parada das vozes com o handle fornecido |
+| `five_sound_destroy` | Para vozes e espera barreira do worker antes de liberar samples |
+| `five_audio_stats` | active_voices, dropped_commands, underruns e mixed_frames |
+| `five_audio_shutdown` | Para e espera worker, fecha porta, libera todos os clips |
+
+Play aceito na fila não é confirmação de uma voz disponível. A fila é limitada
+e o worker também pode descartar por falta de voz. O campo underruns registra
+falhas da chamada de saída; não é medição independente de underrun físico.
+
+## Mundo, animação e simulação
+
+| Função | Contrato |
+| --- | --- |
+| `five_world_init` | Zera mundo novo; não libera recursos de mundo anterior |
+| `five_world_add` | Copia objeto para slot livre e retorna entidade com geração |
+| `five_world_get` | Ponteiro para objeto vivo e geração correspondente, ou NULL |
+| `five_world_remove` | Marca instância como removida; 1 se válida, 0 caso contrário; não destrói recursos |
+| `five_world_draw` | Filtra distância/frustum, ordena e desenha instâncias; pose não NULL seleciona GPU skinning |
+| `five_bounds_visible` | Testa AABB contra as seis faces derivadas de uma matriz clip |
+| `five_lod_select` | Seleciona nível desejado/residente em até 32 níveis; retorna count se não houver resultado |
+| `five_skin` | Skinning CPU de posições, até quatro pesos; joints também precisam ser válidos com peso zero |
+| `five_skin_surface` | Skinning CPU de posição/normal/UV, até 65535 vértices e 64 ossos |
+| `five_pose_blend` | Mistura linear de arrays de matrizes afins, peso em 0..1 |
+| `five_clip_sample` | Interpola frames*bones amostrados, tempo >=0, fps>0, loop opcional; produto frame_count*bones até 1000000 |
+| `five_character_step` | Move personagem AABB com gravidade e obstáculos; retorna 0 para entrada/passos inválidos |
+| `five_particles_step` | Atualiza/compacta partículas e retorna nova quantidade; entrada básica inválida mantém count |
+| `five_nav_path` | Dijkstra em grafo de até 256 nós; retorna total do caminho ou zero; capacidade curta não recebe caminho parcial |
+
+FiveObject reúne transform, mesh, material, bounds, lod_distance, campos
+internos generation/live, transparent, no_shadow, pose e bone_count.
+Preencha campos de conteúdo; deixe geração/live para a engine. get permite
+atualizar uma instância, mas não guarde o ponteiro depois de remove/reinit.
+
+FiveCharacter reúne position, velocity, radius, height e grounded. O integrador
+usa velocity.y para gravidade; a aplicação calcula os deslocamentos horizontais.
+FiveParticle reúne position, velocity, life, size e color. FiveNavScratch
+é memória de trabalho reutilizável; FiveNavNode indica sua fatia no array de
+FiveNavEdge. Não são componentes vinculados automaticamente a FiveWorld.
+
+## Debug e estatísticas
+
+| Função | Contrato |
+| --- | --- |
+| `five_debug_start` | Inicia HTTP de leitura em porta 1024..65535 e log opcional; requer runtime ativo, fora de draw |
+| `five_debug_shutdown` | Espera worker, fecha socket e libera rede/pool de sua propriedade |
+
+FiveStats.frames é acumulado; draw_calls e triangles refletem a última cena
+principal, não todos os passes internos. mesh_bytes soma buffers residentes
+de malha. fps/update_ms/render_ms são publicados por janela de cerca de um
+segundo. resource_errors não substitui os retornos das APIs.
+
+FiveRenderFeaturesStats separa shadow_updates, shadow_draws, skin_draws,
+water_draws, local_lights, shadow_bytes e errors. local_lights é uma seleção
+atual; draw/update são contadores acumulados. shadow_bytes exclui depth/driver.
+FiveHdrStats.ready indica que o subsistema abriu seus recursos, não uma
+certificação de imagem correta. [Operação](OPERACAO.md) detalha o JSON HTTP.

@@ -1,0 +1,6 @@
+uniform sampler2D tex:TEXUNIT0;
+uniform float4 uTintColor;
+float4 main(float2 vTexcoord:TEXCOORD0):COLOR0{
+ float4 c=tex2D(tex,vTexcoord)*uTintColor;
+ return float4(lerp(c.rgb/12.92,pow((c.rgb+.055)/1.055,2.4),step(.04045,c.rgb)),c.a);
+}

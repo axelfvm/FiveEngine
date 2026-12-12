@@ -1,0 +1,136 @@
+# Optional render systems
+
+All APIs below belong to the presenting thread. Applications supply their own
+assets and authored values; there are no fixed world names, characters, data
+banks or mission assumptions. The library does not change Vita clocks. Tests
+use a disposable sandbox package, preserving the final package and canonical
+content outside this repository.
+
+## Local lights and climate
+
+`five_local_lights_set(lights, count)` accepts at most four lights. A zero
+direction selects a point light. A nonzero direction selects a spotlight, with
+cone_cos in [-1,1). Directions are normalized on submission. Radius must be
+positive; intensity and RGB nonnegative. Falloff is `(1-distance/radius)^2`
+inside the sphere and zero outside. Spots also have a smooth cone attenuation.
+No extra geometry pass is used. The application selects nearby lights; there
+is no hidden scan of every light in a scene. Passing NULL,0 disables them.
+
+`five_climate_sample` evaluates sorted, strictly increasing hour keys on a
+24-hour cycle. Midnight wraps to the last/first keys, including negative hours.
+`five_climate_transition` starts from the state's current sample, so interrupting
+a transition does not jump back to an old endpoint. Initialize current before
+the first transition, and call `five_climate_step` with nonnegative elapsed dt.
+Directions are normalized after blending; opposing directions use the nearest
+endpoint if their interpolation degenerates.
+
+`five_climate_apply` updates sunlight, ambient, distance fog, background color,
+camera eye and the additional HDR exposure bias, without reallocating targets.
+The caller supplies the game clock; there is no hardcoded time progression.
+Wind, rain and temperature are interpolated metadata for application simulation.
+This layer does not draw rain, snow or volumetric clouds. Call apply whenever
+the sample or eye changes. Fog RGB is authored in [0,1]; shading/tonemapping
+uses linear RGB internally. Existing colored debug primitives are not lit by
+the material shader; static, skinned and water surfaces share that shader.
+
+## Directional shadows
+
+```c
+FiveShadowConfig shadows = {256, 15, 32, 1, .002f, .8f};
+five_shadow_configure(&shadows);
+FiveMat4 light_vp = five_multiply(
+    five_orthographic(-20,20,-20,20,.1f,100),
+    five_look_at(light_position,focus,up));
+five_shadow_scene(&world,&light_vp);
+```
+
+The world and borrowed bone poses must remain alive until detached with
+`five_shadow_scene(NULL,NULL)`. The matrix is copied. Shadow rendering runs
+after frame-arena acquisition, before the main scene, at the requested rate.
+Static and GPU-skinned material meshes use the same vertex transformation in
+both passes. Transparent/no_shadow objects, water and colored debug geometry
+do not cast. Alpha-tested casters sample their material texture and tint alpha.
+Supply conservative local bounds for animated poses to avoid incorrect culling.
+
+The map stores encoded depth in RG of an RGBA8 texture. It uses one comparison
+or four comparisons for PCF. Outside the map, directional light is unshadowed.
+Ambient/local lights are unaffected. The bias is in normalized shadow depth.
+The application supplies the light matrix, focus region and texel snapping if
+required. This is one map, without cascades or point/spot shadow maps.
+
+Resolution is restricted to 128,256,512; update rate to 1..60 Hz; caster count
+to 1..256. The example uses 256,15 Hz,32 casters. `shadow_bytes` reports color
+storage only (256 KiB at 256); the render target's depth/driver allocations are
+additional. Updating waits for previous readers before overwriting the map,
+and waits for the pass before sampling it. Disabling drains pending GPU work
+and frees the target. Reconfiguration temporarily holds old/new allocations
+so allocation failure can preserve the old configuration.
+
+## GPU skinning
+
+`FiveGpuSkinVertex` stores a surface vertex, four float weights and four byte
+joint indices (52 bytes). Weights must be finite, nonnegative and sum to one
+within 0.0001. All four indices must be below the declared palette size, even
+when their weight is zero. Palettes support 1..64 row-major affine 3x4 bones.
+
+`five_skin_mesh_create` copies/expands immutable bind vertices at load time.
+`five_skin_mesh_draw` uploads only transforms and palette to the current fenced
+uniform arena. It never CPU-deforms or reallocates the vertex buffer per frame.
+Position and normal are deformed by four influences. Bone normals assume rigid
+bone transforms; nonuniform scale/shear within bones requires a separate normal
+palette. The model matrix still uses inverse-transpose normal transformation.
+
+A world object with pose != NULL uses GPU skinning; bone_count must match the
+mesh's declared palette size. The world borrows poses. `five_skin_surface` is a
+portable CPU reference/explicit fallback that produces static surface vertices
+and normals into caller storage. It does not silently switch paths on a shader
+failure. Mesh creation reports failure so the application can choose a fallback.
+
+Each maximum-size palette occupies about 3 KiB of uniform data per submission,
+plus transforms. Many skinned shadow casters and visible instances share the
+256 KiB per-frame uniform arena; exceeding it reports an error. Choose shadow
+caster/upload budgets for the scene instead of assuming unlimited instances.
+
+## Water
+
+`five_water_create` builds an immutable regular grid once. Choose 1..64 rows
+and columns. `five_water_draw` performs displacement and analytic normals in
+the vertex shader, with up to four sine waves. Material tint/alpha, directional
+and local lights, distance fog, approximate sky Fresnel and sun highlight are
+combined in one forward pass. Water is normally transparent and double-sided;
+draw it after opaque geometry, ordering multiple water patches as needed.
+
+Wave directions are normalized. Wavelength is in world units; speed is phase
+radians per second. Positions are relative to the patch center. CPU
+`five_water_sample(config,seconds,x,z,...)` evaluates the same height and normal
+formula, for application buoyancy/queries; x/z are world coordinates. Time is
+caller-supplied, finite and limited to +/-100000 seconds. Applications with
+longer sessions should manage wave phases/rebasing rather than lose float
+precision. Queries evaluate the mathematical surface beyond patch bounds;
+the application tests whether a point belongs to its patch.
+
+This is an analytic surface, without a fluid solver, shoreline/foam banks,
+underwater volumes, refraction or screen-space reflection. Wind/rain metadata
+can drive authored wave selection; changing climate does not secretly change
+the wave parameters and invalidate CPU height queries.
+
+## Verification and controls
+
+The sandbox enables the features explicitly and uses only a small procedural
+scene. SQUARE toggles shadows/local lights/water; R toggles shadows alone; UP
+toggles local lights. L toggles authored day/night samples. SELECT freezes
+procedural time, DOWN switches to a frozen CPU skin reference, and RIGHT
+advances only wave phase. These are sandbox diagnostics, not application input
+rules. CPU reference is a snapshot: freeze first to compare identical poses.
+
+The smoke test uses native framebuffer captures, frozen LDR comparisons and
+HTTP metrics. It checks shadow/light/wave/climate differences, GPU/CPU image
+agreement with the highest palette index, HDR reinitialization, feature
+enable/disable and streaming eviction/reload. Source/ARM tests cover projection,
+weighted position/normal deformation, wave derivatives and climate validation,
+midnight wrapping and interrupted transitions. Captures/reports are retained
+as evidence; disposable packages, emulator profiles and caches are cleaned.
+
+These tests establish functional integration in Vita3K. They do not establish
+physical Vita frame times, large-scene budgets, thermal behavior or long-session
+stability. Those require measurements on the device with representative content.

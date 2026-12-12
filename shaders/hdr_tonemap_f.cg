@@ -1,0 +1,17 @@
+uniform sampler2D tex:TEXUNIT0;
+uniform sampler2D exposureTexture:TEXUNIT1;
+uniform float4 dark0,dark1,bright0,bright1,exposureControl;
+float3 curve(float3 x,float4 filmic0,float4 filmic1){
+ return (x*(filmic0.x*x+filmic0.z*filmic0.y)+filmic0.w*filmic1.x)/(x*(filmic0.x*x+filmic0.y)+filmic0.w*filmic1.y)-filmic1.x/filmic1.y;
+}
+float4 main(float2 uv:TEXCOORD0):COLOR0{
+ float3 c=max(tex2D(tex,uv).rgb,0);
+ if(exposureControl.z>2.5){float4 e=tex2D(exposureTexture,float2(.5,.5));return float4(saturate((e.y+4)/10),saturate(e.x/32),saturate(e.w),1);}
+ if(exposureControl.z>1.5)return float4(c,1);
+ if(exposureControl.z>.5)return float4(pow(c,.5),1);
+ float2 exposure=tex2D(exposureTexture,float2(.5,.5)).rg;
+ float t=saturate((exposure.y-exposureControl.y)/(exposureControl.x-exposureControl.y));
+ float4 filmic0=lerp(bright0,dark0,t),filmic1=lerp(bright1,dark1,t);
+ float3 mapped=curve(c*exposure.x,filmic0,filmic1)/curve(filmic1.zzz,filmic0,filmic1);
+ return float4(pow(saturate(mapped),1/2.2),1);
+}

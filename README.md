@@ -1,29 +1,70 @@
 # FiveEngine
 
-Engine de jogos escrita em C, com foco inicial no PlayStation Vita.
+Engine de jogos em C com foco no PlayStation Vita e API independente do conteudo.
 
-A FiveEngine esta sendo organizada como um nucleo reutilizavel para desenvolver
-jogos, com sistemas de renderizacao, recursos e simulacao independentes do
-conteudo de cada projeto.
+**[Manual completo em português](docs/README.md)** — início, arquitetura,
+sistemas, renderização, referência de API e diagnóstico.
 
-## Estado atual
+Inclui cena 3D, streaming assincrono com orcamentos, materiais texturizados e
+iluminados, audio PCM/WAV, HDR configuravel, animacao CPU, colisao, navegacao,
+simulacao de particulas e telemetria HTTP. Sombras direcionais, luzes locais,
+GPU skinning, agua e clima sao opcionais e tem limites configuraveis.
+O exemplo usa uma malha propria,
+importada de OBJ, e nao exige instalacao externa de conteudo.
 
-A organizacao e a revisao do codigo estao em andamento. Esta versao inicial
-contem somente a apresentacao do projeto; ainda nao ha uma versao independente
-compilavel publicada neste repositorio.
+Biblioteca ARM e VPK compilaveis. Testes ARM e integracao no Vita3K verificados.
+Desempenho no Vita fisico ainda precisa ser medido. Consulte os contratos,
+capacidades e sistemas ainda pendentes em [arquitetura](docs/ARCHITECTURE.md).
 
-## Escopo planejado
+## Compilar
 
-- Renderizacao e gerenciamento de recursos para o PS Vita.
-- Cenas, cameras, materiais, iluminacao e animacao.
-- Audio, entrada, colisao e streaming.
-- Telemetria, diagnostico e ferramentas de desenvolvimento.
-- Integracoes de jogos separadas do nucleo da engine.
+Requer Python 3 e VitaSDK com libvita2d, libpng16, libjpeg e zlib. Defina
+VITASDK; no Windows, o builder tambem reconhece ../Tools/vitasdk.
 
-O suporte a outras plataformas e uma possibilidade futura, sem compromisso
-de compatibilidade nesta etapa.
+```powershell
+python -B tools/build.py
+```
+
+Saidas: `build/libfive.a` e o pacote temporario `build/sandbox.vpk`.
+Title ID: FIVEN0001. O pacote de validacao inclui apenas executavel, metadados
+e uma pequena malha de demonstracao; deve ser removido depois dos testes.
+Shaders compilados sao verificados por hash; regeneracao exige compilador
+externo compativel, conforme documentado na arquitetura.
+
+## Aplicacoes e exemplo
+
+Inclua `five.h` e `five_systems.h`; implemente load/update/draw/unload em
+FiveApplication. Cada aplicacao escolhe diretorio de dados, FPS, deadzone,
+orcamentos e recursos opcionais. Veja [sandbox](examples/sandbox.c).
+
+- Analogico esquerdo: altera a rotacao.
+- X: reproduz um tom curto.
+- Triangulo: desliga/recria o HDR.
+- Circulo segurado: afasta o observador do streaming; ao soltar, recarrega a celula.
+- START: encerra o exemplo.
+
+SQUARE alterna os novos recursos; L alterna dia/noite. Os demais comandos de
+diagnostico e os limites estao em [renderizacao](docs/RENDERING.md).
+
+O exemplo serve telemetria em `http://IP_DO_DISPOSITIVO:31338/status` e grava
+`ux0:data/fiveengine/telemetry.jsonl`. O servico e opcional na biblioteca.
+
+## Testes
+
+```powershell
+python -m pip install unicorn PyYAML Pillow
+python -B tools/check.py
+python -B tools/smoke_vita3k.py --help
+python -B tools/clean_validation.py
+```
+
+Os testes ARM executam funcoes reais e simulam notificacoes GPU atrasadas.
+O smoke usa Vita3K com bridge nativa e firmware fornecido pelo usuario, criando
+perfil isolado em build/. Verifica HTTP, HDR, audio e ciclo de streaming.
+Depois de encerrar o emulador, a limpeza remove o pacote temporario e caches,
+preservando a biblioteca, os relatorios e uma captura de validacao.
 
 ## Licenca
 
-A licenca do codigo sera definida antes da primeira publicacao do nucleo,
-com a identificacao das licencas e creditos das dependencias utilizadas.
+A licenca do nucleo ainda sera definida antes da distribuicao publica.
+Dependencias e termos: [THIRD_PARTY.md](THIRD_PARTY.md).

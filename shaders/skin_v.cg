@@ -1,0 +1,12 @@
+void main(float3 position,float3 normal,float2 texcoord,float4 weights,float4 joints,
+ uniform float4x4 wvp,uniform float4x4 model,uniform float4x4 world,uniform float4x4 lightWvp,uniform float4 bones[192],
+ float4 out clip:POSITION,float2 out uv:TEXCOORD0,float3 out n:TEXCOORD1,float3 out point:TEXCOORD2,float4 out shadow:TEXCOORD3){
+ float3 p=0,v=0;
+ for(int i=0;i<4;i++){
+  int j=(int)joints[i]*3;float4 b=float4(position,1),q=float4(normal,0);
+  p+=float3(dot(b,bones[j]),dot(b,bones[j+1]),dot(b,bones[j+2]))*weights[i];
+  v+=float3(dot(q,bones[j]),dot(q,bones[j+1]),dot(q,bones[j+2]))*weights[i];
+ }
+ clip=mul(float4(p,1),wvp);uv=texcoord;n=mul(float4(v,0),model).xyz;
+ point=mul(float4(p,1),world).xyz;shadow=mul(float4(p,1),lightWvp);
+}

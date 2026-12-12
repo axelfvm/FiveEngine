@@ -1,0 +1,13 @@
+void main(float3 position,float3 normal,float2 texcoord,
+ uniform float4x4 wvp,uniform float4x4 model,uniform float4x4 world,uniform float4x4 lightWvp,
+ uniform float4 waveA[4],uniform float4 waveB[4],uniform float4 water,
+ float4 out clip:POSITION,float2 out uv:TEXCOORD0,float3 out n:TEXCOORD1,float3 out point:TEXCOORD2,float4 out shadow:TEXCOORD3){
+ if(water.y>.5){
+  float2 derivative=0;
+  for(int i=0;i<4;i++)if(i<water.z){float p=dot(position.xz,waveA[i].xy)*waveA[i].w+waveB[i].x*water.x+waveB[i].y;
+   position.y+=waveA[i].z*sin(p);derivative+=waveA[i].xy*(waveA[i].z*waveA[i].w*cos(p));}
+  normal=normalize(float3(-derivative.x,1,-derivative.y));
+ }
+ clip=mul(float4(position,1),wvp);uv=texcoord;point=mul(float4(position,1),world).xyz;shadow=mul(float4(position,1),lightWvp);
+ n=mul(float4(normal,0),model).xyz;
+}

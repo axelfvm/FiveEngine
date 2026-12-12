@@ -1,0 +1,5 @@
+* text=auto
+# Shader source hashes must be identical on Windows and Unix checkouts.
+*.cg text eol=lf
+src/vita/shaders.h text eol=lf
+src/vita/shaders.json text eol=lf

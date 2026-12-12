@@ -1,0 +1,11 @@
+# Procedural sample plane, with explicit normals and UV coordinates.
+v -2 -1.5 -1
+v 2 -1.5 -1
+v 2 -1.5 2
+v -2 -1.5 2
+vn 0 1 0
+vt 0 1
+vt 1 1
+vt 1 0
+vt 0 0
+f 1/1/1 2/2/1 3/3/1 4/4/1

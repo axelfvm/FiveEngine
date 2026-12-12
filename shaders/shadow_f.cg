@@ -1,0 +1,7 @@
+uniform sampler2D tex:TEXUNIT0;
+uniform float4 shadowAlpha;
+float4 main(float2 uv:TEXCOORD0,float4 shadow:TEXCOORD3):COLOR0{
+ if(tex2D(tex,uv).a*shadowAlpha.y<shadowAlpha.x)discard;
+ float depth=clamp(shadow.z/shadow.w*.5+.5,0,.99999);
+ float2 rg=frac(depth*float2(1,255));rg.x-=rg.y/255;return float4(rg,0,1);
+}

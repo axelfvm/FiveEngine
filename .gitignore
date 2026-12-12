@@ -1,0 +1,10 @@
+/.migration/
+/build/
+/dist/
+**/__pycache__/
+*.pyc
+.env*
+*.vpk
+*.elf
+*.velf
+*.bin
