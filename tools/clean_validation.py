@@ -41,7 +41,7 @@ def main():
     remove_tree(OUT/'test-stubs')
     if (OUT/'content/cook-report.json').is_file():shutil.copyfile(OUT/'content/cook-report.json',OUT/'content-report.json')
     remove_tree(OUT/'content')
-    for name in ('sandbox.elf','sandbox.velf','eboot.bin','param.sfo','plane.f5m','core-test.elf','core-test.bin','project-test.elf','sandbox.vpk'):
+    for name in ('sandbox.elf','sandbox.velf','eboot.bin','param.sfo','plane.f5m','terrain.bin','core-test.elf','core-test.bin','project-test.elf','sandbox.vpk'):
         path=OUT/name
         if path.is_symlink():raise ValueError('Unexpected output link')
         if path.is_file():path.unlink()

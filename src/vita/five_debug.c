@@ -1,5 +1,6 @@
 #include "five_systems.h"
 #include "five_project.h"
+#include "five_terrain.h"
 #include "frame_buffers.h"
 #include "internal/platform.h"
 #include <psp2/kernel/threadmgr.h>
@@ -13,13 +14,13 @@
 #include <string.h>
 static atomic_flag lock=ATOMIC_FLAG_INIT;
 static atomic_uint stop;
-static char latest[2048],log_path[512];static unsigned sample_id;
+static char latest[3072],log_path[512];static unsigned sample_id;
 static SceUID thread=-1;static int server=-1;static void *pool;
 static int owns_net,owns_module;
 void five_debug_publish(const FiveStats *frame){
     if(thread<0)return;
     FiveStreamStats s=five_stream_stats();FiveAudioStats a=five_audio_stats();FiveHdrStats h=five_hdr_stats();
-    char json[2048];int n=snprintf(json,sizeof json,"{\"sample\":%u,\"time_us\":%llu,\"fps\":%.2f,\"update_ms\":%.3f,\"render_ms\":%.3f,\"draw_calls\":%u,\"triangles\":%u,\"mesh_bytes\":%u,\"resource_errors\":%u,\"stream_budget\":%u,\"stream_used\":%u,\"stream_pending\":%u,\"stream_errors\":%u,\"voices\":%u,\"audio_dropped\":%u,\"audio_underruns\":%u,\"audio_frames\":%llu,\"hdr_ready\":%u,\"hdr_errors\":%u,\"hdr_meter_updates\":%u}",
+    char json[3072];int n=snprintf(json,sizeof json,"{\"sample\":%u,\"time_us\":%llu,\"fps\":%.2f,\"update_ms\":%.3f,\"render_ms\":%.3f,\"draw_calls\":%u,\"triangles\":%u,\"mesh_bytes\":%u,\"resource_errors\":%u,\"stream_budget\":%u,\"stream_used\":%u,\"stream_pending\":%u,\"stream_errors\":%u,\"voices\":%u,\"audio_dropped\":%u,\"audio_underruns\":%u,\"audio_frames\":%llu,\"hdr_ready\":%u,\"hdr_errors\":%u,\"hdr_meter_updates\":%u}",
         ++sample_id,(unsigned long long)sceKernelGetProcessTimeWide(),frame->fps,frame->update_ms,frame->render_ms,frame->draw_calls,frame->triangles,frame->mesh_bytes,frame->resource_errors,s.budget_bytes,s.used_bytes,s.pending,s.errors,a.active_voices,a.dropped_commands,a.underruns,(unsigned long long)a.mixed_frames,h.ready,h.errors,h.meter_updates);
     if(n<0||n>=(int)sizeof json)return;
     FiveRenderFeaturesStats r=five_render_features_stats();
@@ -34,6 +35,13 @@ void five_debug_publish(const FiveStats *frame){
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"fence_ms\":%.3f,\"submit_ms\":%.3f,\"swap_ms\":%.3f,\"worst_ms\":%.3f,\"material_hits\":%u,\"matrix_hits\":%u,\"uniform_peak\":%u,\"uniform_overflows\":%u,\"waits\":%u,\"drains\":%u,\"retired\":%u,\"reclaimed\":%u,\"forced\":%u,\"frame_errors\":%u}",
         frame->fence_ms,frame->submit_ms,frame->swap_ms,frame->worst_ms,frame->material_hits,frame->matrix_hits,b.uniform_peak,b.uniform_overflows,b.waits,b.drains,b.retired,b.reclaimed,b.forced,b.errors);
     if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    FiveTerrainStats terrain=five_terrain_stats();
+    if(terrain.queries||terrain.coarse||terrain.errors||terrain.gaps){
+        extra=snprintf(json+n-1,sizeof(json)-n+1,",\"terrain\":{\"hd\":%u,\"lod\":%u,\"slod\":%u,\"pending\":%u,\"mesh\":%u,\"texture\":%u,\"changes\":%u,\"loads\":%u,\"evictions\":%u,\"blocked\":%u,\"errors\":%u,\"gaps\":%u,\"queries\":%u,\"misses\":%u}}",
+            terrain.hd,terrain.lod,terrain.coarse,terrain.pending,terrain.mesh_bytes,terrain.texture_bytes,
+            terrain.changes,terrain.loads,terrain.evictions,terrain.blocked,terrain.errors,terrain.gaps,terrain.queries,terrain.misses);
+        if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    }
     if(atomic_flag_test_and_set_explicit(&lock,memory_order_acquire))return;
     memcpy(latest,json,n+1);atomic_flag_clear_explicit(&lock,memory_order_release);
 }
@@ -55,7 +63,7 @@ static void response(int client,const char *snapshot){
     if(n>0&&n<(int)sizeof header&&send_text(client,header,n))send_text(client,body,bytes);
 }
 static int debug_worker(SceSize size,void *arg){
-    (void)size;(void)arg;char snapshot[2048]="{}",logged[2048]="";
+    (void)size;(void)arg;char snapshot[3072]="{}",logged[3072]="";
     while(!atomic_load_explicit(&stop,memory_order_acquire)){
         if(!atomic_flag_test_and_set_explicit(&lock,memory_order_acquire)){strcpy(snapshot,latest);atomic_flag_clear_explicit(&lock,memory_order_release);}
         if(log_path[0]&&strcmp(snapshot,logged)){

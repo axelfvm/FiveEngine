@@ -307,3 +307,7 @@ por callbacks são processados no próximo tick. Timers atrasados agrupam dispar
 sem rajadas de catch-up. O máximo de passos fixos evita espiral de atraso;
 fixed_skipped informa passos descartados. Callbacks C são código da aplicação:
 suas alocações e tempo de execução não são limitados pela engine.
+
+## Terreno em grade
+
+Consulte [Terreno](TERRENO.md) para os tipos e funções de `five_terrain.h`.

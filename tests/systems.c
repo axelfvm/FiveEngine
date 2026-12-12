@@ -1,4 +1,5 @@
 #include "five_systems.h"
+#include "five_terrain.h"
 #include "internal/mixer.h"
 #include <math.h>
 #include <string.h>
@@ -6,16 +7,79 @@
 static unsigned drawn[256],draw_count;
 static unsigned requests,releases,destroyed,promoted;
 static FiveStreamState blob_state;
-static uint32_t fixture[4]={0x314d3546,1,3,3};
+static unsigned terrain_mode,first_request,issued,fail_texture;
+static uint32_t fixture[100]={0x314d3546,1,3,3};
 int five_runtime_drawing(void){return 0;}
 FiveBlob five_stream_request(const char *name,uint32_t offset,unsigned bytes){(void)name;(void)offset;(void)bytes;requests++;return 1;}
 FiveStreamState five_stream_state(FiveBlob blob){(void)blob;return blob_state;}
 void five_stream_release(FiveBlob blob){(void)blob;releases++;}
-const void *five_stream_data(FiveBlob blob,unsigned *bytes){(void)blob;*bytes=16;return fixture;}
+const void *five_stream_data(FiveBlob blob,unsigned *bytes){(void)blob;*bytes=terrain_mode?288:16;return fixture;}
 FiveMesh five_surface_from_memory(const void *data,size_t bytes){(void)data;(void)bytes;promoted++;return 42;}
 void five_mesh_destroy(FiveMesh mesh){(void)mesh;destroyed++;}
 void five_surface_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const FiveMat4 *vp){(void)t;(void)model;(void)vp;drawn[draw_count++]=m;}
 void five_skin_mesh_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const FiveMat4 *vp,const FiveBone *pose,unsigned bones){(void)pose;(void)bones;five_surface_draw(m,t,model,vp);}
+FiveStreamStats five_stream_stats(void){return (FiveStreamStats){.budget_bytes=65536};}
+FiveBlob five_stream_request_checked(const char *name,uint32_t offset,unsigned bytes,uint32_t crc){
+    (void)name;(void)bytes;(void)crc;
+    if(!issued++)first_request=offset;
+    return 1;
+}
+FiveTexture five_texture_rgba(unsigned w,unsigned h,const uint32_t *p){return fail_texture?0:8;}
+void five_texture_destroy(FiveTexture h){(void)h;}
+FiveMaterial five_material_create(const FiveMaterialDesc *d){return d->texture?9:0;}
+void five_material_destroy(FiveMaterial h){(void)h;}
+static int test_terrain(FiveWorld *w){
+    static FiveTerrain t;
+    float heights[]={0,2,4,8},h;
+    FiveTerrainTile tiles[3];
+    for(unsigned i=0;i<3;i++)tiles[i]=(FiveTerrainTile){.coarse=2,.material=3,.heights=heights,
+        .levels={{i*600,32,8,0},{i*600+300,32,8,0}}};
+    FiveTerrainDesc d={.file="world.bin",.tiles=tiles,.columns=3,.rows=1,.size=10,
+        .subdivisions=1,.near_distance=2,.mid_distance=7,.hysteresis=1,
+        .mesh_budget=16384,.texture_budget=16384,.upload_bytes=255};
+    terrain_mode=1;five_world_init(w);
+    CHECK(!five_terrain_init(&t,w,&d));
+    d.upload_bytes=256;
+    CHECK(five_terrain_init(&t,w,&d));
+    FiveVec3 normal;
+    CHECK(five_terrain_ground(&t,2.5f,2.5f,&h,&normal)&&h==1.5f&&normal.y>.8f);
+    CHECK(five_terrain_ground(&t,7.5f,7.5f,&h,NULL)&&h==5.5f);
+    CHECK(!five_terrain_ground(&t,-1,0,&h,NULL)&&!five_terrain_ground(&t,30,0,&h,NULL));
+    FiveCharacter c={.position={2.5f,1.5f,2.5f},.radius=.5f,.height=2,.grounded=1};
+    CHECK(five_terrain_step(&t,&c,(FiveVec3){1,0,0},.01f,-10,1)&&c.grounded&&fabsf(c.position.y-1.7f)<.001f);
+    CHECK(!five_terrain_step(&t,&c,(FiveVec3){5,0,0},.01f,-10,.1f)&&fabsf(c.position.x-3.5f)<.001f);
+    FiveVec3 eye={15,0,5};
+    blob_state=FIVE_STREAM_READING;
+    five_terrain_update(&t,eye);
+    CHECK(first_request==600&&t.stats.coarse==3&&t.stats.pending==3);
+    FiveObject *o=five_world_get(w,t.slots[1].entity);
+    CHECK(o&&o->mesh==2);
+    blob_state=FIVE_STREAM_READY;
+    five_terrain_update(&t,eye);CHECK(o->mesh==2&&t.stats.mesh_bytes==4096);
+    five_terrain_update(&t,eye);CHECK(o->mesh==42&&o->material==9&&t.stats.hd==1);
+    eye.x=22.5f;five_terrain_update(&t,eye);CHECK(t.slots[1].target==0);
+    eye.x=23.5f;fail_texture=1;
+    for(unsigned i=0;i<6;i++)five_terrain_update(&t,eye);
+    CHECK(o->mesh==42&&t.slots[1].failed&&t.stats.errors);
+    eye.x=29;five_terrain_update(&t,eye);CHECK(o->mesh==2);
+    five_terrain_shutdown(&t);CHECK(!o->live&&!t.world);
+    fail_texture=0;blob_state=FIVE_STREAM_FAILED;
+    CHECK(five_terrain_init(&t,w,&d));five_terrain_update(&t,eye);
+    CHECK(t.stats.errors&&t.stats.coarse==3&&!t.stats.gaps);
+    five_terrain_shutdown(&t);
+    blob_state=FIVE_STREAM_READY;d.mesh_budget=d.texture_budget=4096;
+    CHECK(five_terrain_init(&t,w,&d));
+    eye.x=15;
+    for(unsigned i=0;i<5;i++)five_terrain_update(&t,eye);
+    CHECK(t.stats.hd==1&&t.stats.coarse==2&&t.stats.blocked&&!t.stats.errors);
+    unsigned previous=issued;
+    five_terrain_update(&t,eye);CHECK(issued==previous);
+    eye.x=25;
+    for(unsigned i=0;i<5;i++)five_terrain_update(&t,eye);
+    CHECK(t.slots[2].level==0&&t.stats.mesh_bytes==4096&&t.stats.texture_bytes==4096);
+    five_terrain_shutdown(&t);
+    return 0;
+}
 int test_systems(void){
     FiveWorld world;five_world_init(&world);FiveMat4 identity=five_identity();
     FiveObject object={.transform=identity,.mesh=1,.material=1,.bounds={{-.1f,-.1f,-.1f},{.1f,.1f,.1f}}};
@@ -63,5 +127,5 @@ int test_systems(void){
     five_world_stream_update(&stream,(FiveVec3){0},1);CHECK(stream.state[0].failed&&releases==3);
     five_world_stream_update(&stream,(FiveVec3){0},1);CHECK(requests==3);
     five_world_stream_shutdown(&stream);
-    return 0;
+    return test_terrain(&world);
 }
