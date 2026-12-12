@@ -1,6 +1,7 @@
 #include "five_systems.h"
 #include "five_terrain.h"
 #include "five_city.h"
+#include "internal/visibility.h"
 #include "internal/content.h"
 #include "internal/mixer.h"
 #include <math.h>
@@ -142,6 +143,19 @@ int test_systems(void){
     five_world_draw(&world,&identity,(FiveVec3){0,0,0});CHECK(draw_count==2&&drawn[0]==1&&drawn[1]==2);
     five_world_get(&world,fresh)->transparent=1;draw_count=0;five_world_draw(&world,&identity,(FiveVec3){0});CHECK(drawn[0]==2&&drawn[1]==1);
     CHECK(!five_bounds_visible((FiveBounds){{2,2,2},{3,3,3}},&identity));
+    FiveDrawList serial,odd,even;
+    FiveMat4 perspective=five_multiply(five_perspective(1,1,.1f,100),five_translation((FiveVec3){0,0,-5}));
+    FiveBounds wall={{-.15f,-1,1},{.15f,1,2}};
+    CHECK(five_draw_prepare(&serial,&world,&perspective,(FiveVec3){0,0,5},&wall,1));
+    CHECK(serial.occluded==1&&serial.count==1&&serial.order[0]==1);
+    wall.max.x=.25f; /* only part of the right target is covered */
+    CHECK(five_draw_prepare(&serial,&world,&perspective,(FiveVec3){0,0,5},&wall,1)&&serial.count==1);
+    wall.min.z=4.96f;wall.max.z=4.97f;
+    CHECK(five_draw_prepare(&serial,&world,&perspective,(FiveVec3){0,0,5},&wall,1)&&serial.count==2);
+    odd=even=serial;
+    five_draw_partition(&even,0,2);five_draw_partition(&odd,1,2);
+    five_draw_merge(&even,&odd);
+    CHECK(even.count==serial.count&&even.order[0]==serial.order[0]&&even.order[1]==serial.order[1]);
     float thresholds[]={5,10};CHECK(five_lod_select(6,thresholds,3,7)==1);
     CHECK(five_lod_select(6,thresholds,3,5)==2&&five_lod_select(20,thresholds,3,1)==0&&five_lod_select(0,thresholds,3,0)==3);
     FiveCharacter body={.position={0,0,0},.radius=.2f,.height=1};

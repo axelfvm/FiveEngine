@@ -20,11 +20,29 @@ def run(name, *args):
     suffix = '.exe' if os.name == 'nt' else ''
     subprocess.run([str(SDK/'bin'/(name+suffix)), *map(str,args)], cwd=ROOT, env=env, check=True)
 
+def effects_program():
+    # Keep the normal engine shader archive independent of the diagnostic build.
+    folder=OUT/'shaders'
+    folder.mkdir(exist_ok=True)
+    source=(ROOT/'shaders/surface_f.cg').read_text()
+    anchor=' float3 n=normalize(normal);'
+    assert source.count(anchor)==1 and 'c.rgb*controls.y' in source
+    source='uniform sampler2D detailTex:TEXUNIT2;\n'+source.replace(anchor,(ROOT/'examples/district_effects.cg').read_text())
+    cg=folder/'district_f.cg'
+    cg.write_text(source.replace('c.rgb*controls.y','c.rgb*max(controls.y,0)'))
+    program=folder/'district_f.gxp'
+    subprocess.run([os.environ['FIVE_CG_COMPILER'],'-profile','sce_fp_psp2','-bestprecision','-o',str(program),str(cg)],check=True)
+    raw=program.read_bytes()
+    assert raw.startswith(b'GXP\0')
+    (folder/'district_f.h').write_text('static const unsigned char district_f[] __attribute__((aligned(16)))={'+','.join(map(str,raw))+'};\n')
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',type=Path,help='Authored JSON project with an application entry')
-    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city'],nargs='?',const='indexed')
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district'],nargs='?',const='indexed')
+    parser.add_argument('--effects',action='store_true')
     args=parser.parse_args()
+    if args.effects and args.benchmark!='district':parser.error('--effects requires district')
     if args.benchmark and args.project:parser.error('Choose a single sample')
     from build_shaders import verify
     from import_obj import convert
@@ -33,7 +51,15 @@ def main():
         raise SystemExit('Set VITASDK to a VitaSDK installation containing libvita2d.')
     OUT.mkdir(exist_ok=True)
     entry=ROOT/'examples/sandbox.c';title='FiveEngine Sandbox';title_id='FIVEN0001';version='00.02';package_assets={};app_flags=[]
-    if args.benchmark=='city':
+    if args.benchmark=='district':
+        from district_fixture import generate
+        entry=ROOT/'examples/district.c';app_flags=['-I'+str(OUT)]
+        title='FiveEngine District'
+        if args.effects:
+            effects_program()
+            app_flags+=['-DFIVE_DISTRICT_EFFECTS','-Isrc','-I'+str(OUT/'shaders'),'src/vita/five_vita.c']
+        package_assets=generate(OUT)
+    elif args.benchmark=='city':
         from city_fixture import generate
         entry=ROOT/'examples/city.c'
         title='FiveEngine City'
@@ -63,7 +89,7 @@ def main():
         package_assets={'models/plane.f5m':plane}
     package_assets.update({'licenses/FiveEngine.txt':ROOT/'LICENSE','licenses/libvita2d.txt':ROOT/'licenses/libvita2d.txt'})
     objects=[]
-    sources=SOURCES+['src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
+    sources=SOURCES+['src/vita/draw_worker.c','src/five_bundle.c','src/vita/bundle_io.c','src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
     for source in sources:
         obj=OUT/(Path(source).stem+'.o')
         run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',
@@ -91,7 +117,7 @@ def main():
         assert archive.testzip() is None
         assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo',*package_assets}
     report=dict(vpk=str(target),sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                external_data_required=False,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark)
+                external_data_required=False,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects)
     (OUT/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
 

@@ -16,6 +16,8 @@ int five_stream_running(void);
 FiveStreamState five_stream_state(FiveBlob blob);
 const void *five_stream_data(FiveBlob blob,unsigned *size);
 void five_stream_release(FiveBlob blob);
+/* Release this reference and discard an unshared queued or stale range. */
+void five_stream_discard(FiveBlob blob);
 FiveStreamStats five_stream_stats(void);
 /* Clip resources are immutable copies; playback commands are nonblocking. */
 typedef uint32_t FiveSound;
@@ -41,6 +43,9 @@ typedef struct {
     int transparent,double_sided;
 } FiveMaterialDesc;
 typedef struct {FiveVec3 direction;float ambient[3],color[3];} FiveLighting;
+/* Opaque BC1/2/3 (DDS DXT1/3/5), row-major blocks and power-of-two dimensions. */
+FiveTexture five_texture_bc(unsigned width,unsigned height,unsigned dxt,const void *blocks,unsigned bytes);
+FiveMesh five_surface_compact(const FiveSurfaceVertex *vertices,unsigned count,const uint16_t *indices,unsigned index_count);
 FiveTexture five_texture_rgba(unsigned width,unsigned height,const uint32_t *pixels);
 FiveTexture five_texture_from_memory(const void *png,size_t bytes);
 FiveMaterial five_material_create(const FiveMaterialDesc *description);
@@ -59,6 +64,9 @@ typedef struct {
 FiveMesh five_static_batch_create(const FiveStaticPart *parts,unsigned count);
 FiveMesh five_surface_from_memory(const void *data,size_t bytes);
 FiveMesh five_surface_load(const char *name);
+/* Draw a contiguous subset of a rigid triangle list. Units are triangles. */
+void five_surface_draw_range(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,
+                             const FiveMat4 *vp,unsigned first,unsigned triangles);
 void five_surface_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *view_projection);
 int five_lighting_set(const FiveLighting *lighting);
 /* Bounded forward lights. direction=(0,0,0) selects a point light; otherwise
@@ -112,6 +120,27 @@ void five_world_init(FiveWorld *world);
 FiveEntity five_world_add(FiveWorld *world,const FiveObject *object);
 int five_world_remove(FiveWorld *world,FiveEntity entity);
 FiveObject *five_world_get(FiveWorld *world,FiveEntity entity);
+/* Occluders must be entirely inside solid opaque geometry in world space.
+ * The camera must be perspective. Do not mutate the world or blockers
+ * between begin and submit. One outstanding job per worker. */
+typedef struct {
+    const FiveWorld *world;
+    FiveMat4 vp;
+    FiveVec3 eye;
+    const FiveBounds *blockers;
+    unsigned blocker_count;
+    unsigned order[FIVE_WORLD_CAPACITY],count,occluded;
+    float distance[FIVE_WORLD_CAPACITY];
+} FiveDrawList;
+typedef struct FiveDrawWorker FiveDrawWorker;
+int five_draw_prepare(FiveDrawList *list,const FiveWorld *world,const FiveMat4 *vp,FiveVec3 eye,
+                      const FiveBounds *blockers,unsigned count);
+void five_draw_submit(const FiveDrawList *list);
+FiveDrawWorker *five_draw_worker_create(void);
+int five_draw_worker_begin(FiveDrawWorker *worker,const FiveWorld *world,const FiveMat4 *vp,FiveVec3 eye,
+                           const FiveBounds *blockers,unsigned count);
+const FiveDrawList *five_draw_worker_finish(FiveDrawWorker *worker);
+void five_draw_worker_destroy(FiveDrawWorker *worker);
 void five_world_draw(FiveWorld *world,const FiveMat4 *view_projection,FiveVec3 eye);
 /* Distance-driven mesh cells. Descriptions/world must outlive the streamer.
  * Call update on the presenting thread, outside draw. Hysteresis avoids churn. */

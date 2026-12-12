@@ -1,0 +1,9 @@
+// District probe only. Negative emission selects a diagnostic mode.
+ if(controls.y< -1.5)return c;
+ float3 n=normalize(normal);
+ if(controls.y< -.5){
+  float3 axis=abs(n.y)>.95?float3(0,0,1):float3(0,1,0);
+  float3 t=normalize(cross(axis,n)),b=cross(n,t);
+  float3 perturb=tex2D(detailTex,uv).xyz*2-1;
+  n=normalize(t*perturb.x+b*perturb.y+n*perturb.z);
+ }

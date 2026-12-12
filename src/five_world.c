@@ -23,24 +23,98 @@ unsigned five_lod_select(float distance,const float *thresholds,unsigned n,unsig
     for(unsigned i=selected;i<n;i++)if(resident&(1u<<i))return i;
     for(unsigned i=selected;i>0;i--)if(resident&(1u<<(i-1)))return i-1;return n;
 }
-void five_world_draw(FiveWorld *w,const FiveMat4 *vp,FiveVec3 eye){
-    if(!w||!vp)return;
-    /* Opaque front-to-back reduces overdraw; transparent back-to-front blends. */
-    unsigned order[FIVE_WORLD_CAPACITY],n=0;float distances[FIVE_WORLD_CAPACITY];
-    for(unsigned i=0;i<FIVE_WORLD_CAPACITY;i++){
-        FiveObject *o=w->objects+i;if(!o->live||!o->mesh)continue;
-        float dx=o->transform.m[12]-eye.x,dy=o->transform.m[13]-eye.y,dz=o->transform.m[14]-eye.z,d=dx*dx+dy*dy+dz*dz;
-        if(o->lod_distance>0&&d>o->lod_distance*o->lod_distance)continue;
-        FiveMat4 clip=five_multiply(*vp,o->transform);if(!five_bounds_visible(o->bounds,&clip))continue;
-        unsigned at=n;while(at){
-            FiveObject *previous=w->objects+order[at-1];
-            int move=(previous->transparent!=0)>(o->transparent!=0)||
-                ((previous->transparent!=0)==(o->transparent!=0)&&(o->transparent?distances[at-1]<d:distances[at-1]>d));
-            if(!move)break;distances[at]=distances[at-1];order[at]=order[at-1];at--;
-        }
-        order[at]=i;distances[at]=d;n++;
+#include "internal/visibility.h"
+/* A convex opaque box hides the whole target if every target corner
+ * intersects its interior before reaching the target, beyond the near plane.
+ * Shrink the occluder and skip ambiguous or intersecting cases. */
+static int hidden(const FiveDrawList *l,const FiveObject *o){
+    if(!l->blocker_count||(l->vp.m[3]==0&&l->vp.m[7]==0&&l->vp.m[11]==0))return 0;
+    const float *m=o->transform.m,*v=l->vp.m;
+    FiveBounds a=o->bounds;
+    float eye[3]={l->eye.x,l->eye.y,l->eye.z};
+    float points[8][3];
+    for(unsigned j=0;j<8;j++){
+        float x=j&1?a.max.x:a.min.x,y=j&2?a.max.y:a.min.y,z=j&4?a.max.z:a.min.z;
+        for(unsigned k=0;k<3;k++)points[j][k]=m[k]*x+m[k+4]*y+m[k+8]*z+m[k+12];
     }
-    for(unsigned i=0;i<n;i++){FiveObject *o=w->objects+order[i];if(o->pose)five_skin_mesh_draw(o->mesh,o->material,&o->transform,vp,o->pose,o->bone_count);else five_surface_draw(o->mesh,o->material,&o->transform,vp);}
+    for(unsigned i=0;i<l->blocker_count;i++){
+        FiveBounds b=l->blockers[i];
+        float lo[]={b.min.x+.002f,b.min.y+.002f,b.min.z+.002f};
+        float hi[]={b.max.x-.002f,b.max.y-.002f,b.max.z-.002f};
+        unsigned j=0;
+        for(;j<8;j++){
+            float near=0,far=.99999f;
+            for(unsigned k=0;k<3;k++){
+                float d=points[j][k]-eye[k];
+                if(!(lo[k]<hi[k])||!isfinite(d)){far=-1;break;}
+                if(fabsf(d)<1e-8f){
+                    if(eye[k]<=lo[k]||eye[k]>=hi[k]){far=-1;break;}
+                    continue;
+                }
+                float u=(lo[k]-eye[k])/d,w=(hi[k]-eye[k])/d;
+                near=fmaxf(near,fminf(u,w));far=fminf(far,fmaxf(u,w));
+                if(near>=far)break;
+            }
+            if(near<=0||near>=far)break;
+            float clip=v[14]+v[15];
+            for(unsigned k=0;k<3;k++)
+                clip+=(v[4*k+2]+v[4*k+3])*(eye[k]+near*(points[j][k]-eye[k]));
+            if(!(clip>.001f))break;
+        }
+        if(j==8)return 1;
+    }
+    return 0;
+}
+static void insert_draw(FiveDrawList *l,unsigned i,float d){
+    const FiveObject *o=l->world->objects+i;
+    unsigned at=l->count++;
+    while(at){
+        unsigned id=l->order[at-1];
+        const FiveObject *prev=l->world->objects+id;
+        float pd=l->distance[at-1];
+        int move=(prev->transparent!=0)>(o->transparent!=0)||
+            ((prev->transparent!=0)==(o->transparent!=0)&&
+             (pd==d?id>i:(o->transparent?pd<d:pd>d)));
+        if(!move)break;
+        l->order[at]=id;l->distance[at]=pd;at--;
+    }
+    l->order[at]=i;l->distance[at]=d;
+}
+void five_draw_partition(FiveDrawList *l,unsigned first,unsigned step){
+    l->count=l->occluded=0;
+    for(unsigned i=first;i<FIVE_WORLD_CAPACITY;i+=step){
+        const FiveObject *o=l->world->objects+i;
+        if(!o->live||!o->mesh)continue;
+        float dx=o->transform.m[12]-l->eye.x,dy=o->transform.m[13]-l->eye.y,dz=o->transform.m[14]-l->eye.z;
+        float d=dx*dx+dy*dy+dz*dz;
+        if(o->lod_distance>0&&d>o->lod_distance*o->lod_distance)continue;
+        FiveMat4 clip=five_multiply(l->vp,o->transform);
+        if(!five_bounds_visible(o->bounds,&clip))continue;
+        if(hidden(l,o)){l->occluded++;continue;}
+        insert_draw(l,i,d);
+    }
+}
+void five_draw_merge(FiveDrawList *a,const FiveDrawList *b){
+    for(unsigned i=0;i<b->count;i++)insert_draw(a,b->order[i],b->distance[i]);
+    a->occluded+=b->occluded;
+}
+int five_draw_prepare(FiveDrawList *l,const FiveWorld *w,const FiveMat4 *vp,FiveVec3 eye,
+                      const FiveBounds *blocks,unsigned count){
+    if(!l||!w||!vp||(count&&!blocks)||count>FIVE_WORLD_CAPACITY)return 0;
+    l->world=w;l->vp=*vp;l->eye=eye;l->blockers=blocks;l->blocker_count=count;
+    five_draw_partition(l,0,1);return 1;
+}
+void five_draw_submit(const FiveDrawList *l){
+    if(!l||!l->world)return;
+    for(unsigned i=0;i<l->count;i++){
+        const FiveObject *o=l->world->objects+l->order[i];
+        if(o->pose)five_skin_mesh_draw(o->mesh,o->material,&o->transform,&l->vp,o->pose,o->bone_count);
+        else five_surface_draw(o->mesh,o->material,&o->transform,&l->vp);
+    }
+}
+void five_world_draw(FiveWorld *w,const FiveMat4 *vp,FiveVec3 eye){
+    FiveDrawList list;
+    if(five_draw_prepare(&list,w,vp,eye,NULL,0))five_draw_submit(&list);
 }
 static int overlap(FiveBounds a,FiveBounds b){return a.min.x<b.max.x&&a.max.x>b.min.x&&a.min.y<b.max.y&&a.max.y>b.min.y&&a.min.z<b.max.z&&a.max.z>b.min.z;}
 static FiveBounds character_box(const FiveCharacter *b){return (FiveBounds){{b->position.x-b->radius,b->position.y,b->position.z-b->radius},{b->position.x+b->radius,b->position.y+b->height,b->position.z+b->radius}};}

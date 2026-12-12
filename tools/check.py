@@ -30,6 +30,8 @@ def main():
     assert arm.reg_read(UC_ARM_REG_PC)==0x10f0000,f'ARM instruction limit reached PC={arm.reg_read(UC_ARM_REG_PC):x}'
     code=arm.reg_read(UC_ARM_REG_R0);assert code==0,f'Core assertion failed at line {code}'
     print('PASS: ARM math, input, paths, skinning/reference normals, GPU arena fences, terrain support and bounded LOD streaming, region CRC, shared atlas, bridge and tunnel collision, culling, handles, LOD, collision, particles, clips, navigation, audio mixing, water derivatives and climate wrap/transitions; independent source audit')
+    from check_bundle import check,fixture
+    check(*fixture())
     from cook_project import cook
     report,_=cook(ROOT/'examples/file_game/project.json',OUT/'content')
     files={name:(OUT/'content'/name).read_bytes() for name in report['files']}

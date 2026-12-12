@@ -126,6 +126,9 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         uint64_t ready=sceKernelGetProcessTimeWide();fences+=ready-before;
         stats.material_hits=stats.matrix_hits=0;
         begin_surface_pass();shadow_render();
+#ifdef FIVE_DISTRICT_EFFECTS
+        stats.material_hits=stats.matrix_hits=0;
+#endif
         begin_surface_pass();
         vita2d_texture *target=hdr_begin_target();hdr_scene_mode(target!=NULL);vita2d_start_drawing_advanced(target,0);
         if(target){sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),vita2d_texture_get_width(target)-1,vita2d_texture_get_height(target)-1);hdr_clear(config.clear_color);}else{sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),959,543);vita2d_clear_screen();}

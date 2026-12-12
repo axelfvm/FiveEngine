@@ -45,6 +45,7 @@ static void evict(unsigned i){Blob *b=blobs+i;free(b->data);b->data=NULL;used-=b
 static FiveBlob request(const char *name,uint32_t offset,unsigned bytes,unsigned checked,uint32_t crc){
     char path[512];if(worker<0||five_runtime_drawing()||!bytes||bytes>budget||offset>LONG_MAX||bytes>(unsigned)LONG_MAX-offset||!five_data_path(path,sizeof path,five_runtime_root(),name))return 0;
     for(unsigned i=0;i<BLOB_CAPACITY;i++)if(atomic_load_explicit(&blobs[i].state,memory_order_acquire)!=FIVE_STREAM_INVALID&&blobs[i].bytes==bytes&&blobs[i].offset==offset&&blobs[i].checked==checked&&blobs[i].crc==crc&&!strcmp(blobs[i].path,path)){
+        if(!blobs[i].references&&atomic_load(&blobs[i].state)==FIVE_STREAM_FAILED){evict(i);continue;}
         if(blobs[i].references==UINT_MAX)return 0;blobs[i].references++;blobs[i].stamp=++clock_id;return (blobs[i].generation<<6)|(i+1);
     }
     unsigned slot=BLOB_CAPACITY;
@@ -67,6 +68,16 @@ int five_stream_running(void){return worker>=0;}
 FiveStreamState five_stream_state(FiveBlob h){unsigned i=index_of(h);return i<BLOB_CAPACITY?(FiveStreamState)atomic_load_explicit(&blobs[i].state,memory_order_acquire):FIVE_STREAM_INVALID;}
 const void *five_stream_data(FiveBlob h,unsigned *bytes){unsigned i=index_of(h);if(i==BLOB_CAPACITY||!blobs[i].references||five_stream_state(h)!=FIVE_STREAM_READY)return NULL;if(bytes)*bytes=blobs[i].bytes;return blobs[i].data;}
 void five_stream_release(FiveBlob h){unsigned i=index_of(h);if(i<BLOB_CAPACITY&&blobs[i].references){blobs[i].references--;blobs[i].stamp=++clock_id;}}
+void five_stream_discard(FiveBlob h){
+    unsigned i=index_of(h);
+    if(i==BLOB_CAPACITY||!blobs[i].references)return;
+    five_stream_release(h);
+    if(blobs[i].references)return;
+    /* Only the worker can claim QUEUED. Never free its active buffer. */
+    unsigned state=FIVE_STREAM_QUEUED;
+    if(atomic_compare_exchange_strong(&blobs[i].state,&state,FIVE_STREAM_INVALID)||
+       state==FIVE_STREAM_READY||state==FIVE_STREAM_FAILED)evict(i);
+}
 FiveStreamStats five_stream_stats(void){FiveStreamStats s={budget,used,atomic_load(&reads),atomic_load(&errors),evictions,0};for(unsigned i=0;i<BLOB_CAPACITY;i++){unsigned state=atomic_load(&blobs[i].state);if(state==FIVE_STREAM_QUEUED||state==FIVE_STREAM_READING)s.pending++;}return s;}
 void five_stream_shutdown(void){
     if(worker<0)return;atomic_store_explicit(&quit,1,memory_order_release);sceKernelSignalSema(wake,1);sceKernelWaitThreadEnd(worker,NULL,NULL);sceKernelDeleteThread(worker);sceKernelDeleteSema(wake);worker=wake=-1;

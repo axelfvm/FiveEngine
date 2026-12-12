@@ -13,6 +13,43 @@ def remove_tree(path):
         raise ValueError('Refusing cleanup target: '+str(path))
     if path.exists():shutil.rmtree(path)
 
+def clean_district(final=False):
+    """Only after closing the private emulator. Preserve all measurements."""
+    import hashlib
+    if OUT.resolve()!=ROOT.resolve()/'build':raise ValueError('Unexpected build root')
+    profile=OUT/'district-profile'
+    marker=OUT/'manifest.json'
+    doc=json.loads(marker.read_bytes())
+    if doc['format']!='DEMO1' or set(doc['tasks'])!={'city'}:raise ValueError('Unexpected sample')
+    name=doc['tasks']['city']['files']['component']
+    if Path(name).name!=name or not name.endswith('.f5x'):raise ValueError('Invalid component name')
+    asset=OUT/name
+    if asset.is_symlink() or marker.is_symlink() or asset.resolve()!=asset or marker.resolve()!=marker:
+        raise ValueError('Unexpected sample link')
+    if name!='f5_'+hashlib.sha256(asset.read_bytes()).hexdigest()+'.f5x':
+        raise ValueError('Unexpected sample hash')
+    if profile.exists():
+        pref=profile/'pref'
+        app=pref/'ux0/app/FIVEN0001'
+        if profile.resolve()!=profile or pref.resolve()!=pref or app.resolve()!=app:
+            raise ValueError('Unexpected sandbox link')
+        if not (app/name).samefile(asset) or (app/'manifest.json').read_bytes()!=marker.read_bytes():
+            raise ValueError('Profile is not the current sample')
+        for volume in ('os0','vs0','sa0'):
+            link=pref/volume
+            if not link.is_symlink():raise ValueError('Expected firmware reference')
+            link.unlink()
+        if any(p.is_symlink() or p.resolve()!=p for p in profile.rglob('*')):
+            raise ValueError('Unexpected reference in profile')
+        remove_tree(profile)
+    if final:
+        header=OUT/'district_buildings.h'
+        if header.is_symlink() or not header.read_bytes().startswith(b'static const unsigned short buildings'):
+            raise ValueError('Unexpected district header')
+        header.unlink()
+        asset.unlink()
+        marker.unlink()
+
 def main():
     if OUT.is_symlink() or OUT.resolve()!=ROOT.resolve()/'build':
         raise ValueError('Unexpected build directory')
@@ -59,4 +96,10 @@ def main():
         build_report.write_text(json.dumps(data,indent=2)+'\n')
     print('Cleaned disposable sandbox output; retained library, reports and validation frame.')
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--district',choices=('profile','final'))
+    args=parser.parse_args()
+    if args.district:clean_district(args.district=='final')
+    else:main()

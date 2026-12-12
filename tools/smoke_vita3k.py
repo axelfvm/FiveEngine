@@ -9,20 +9,54 @@ def main():
     parser.add_argument('--exe',type=Path,required=True)
     parser.add_argument('--firmware',type=Path,required=True,help='Existing Vita3K profile with installed vs0/os0 firmware')
     parser.add_argument('--project',action='store_true',help='Validate the file-driven scene example instead of render diagnostics')
-    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city'])
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district'])
     parser.add_argument('--present',choices=['default','immediate'])
+    parser.add_argument('--stress',type=int,choices=[0,100,250,500],default=0)
+    parser.add_argument('--calls',type=int,choices=[50,100,200,500,1000])
+    parser.add_argument('--palette',nargs=2,type=int,metavar=('MATERIALS','TEXTURES'))
+    effects=('texture','sun','shadow','normal','lights','combined')
+    from district_suite import CASES,totals
+    parser.add_argument('--case',choices=CASES)
+    parser.add_argument('--effect',choices=effects)
+    parser.add_argument('--tile-size',type=int,choices=(64,128,256,512,1024))
+    parser.add_argument('--grouped',action='store_true')
+    parser.add_argument('--repeat',action='store_true')
+    parser.add_argument('--serial',action='store_true')
     args=parser.parse_args();exe=args.exe.resolve();firmware=args.firmware.resolve()
+    if args.calls and (args.benchmark!='district' or args.stress!=250 or args.serial):
+        parser.error('Call comparison requires --benchmark district --stress 250 and parallel preparation')
+    mats,tex=args.palette or (0,0)
+    effect=effects.index(args.effect)+1 if args.effect else 0
+    if args.case and (effect!=6 or args.repeat):parser.error('Suite requires combined effects')
+    budget,extras,speed=CASES.get(args.case,(250000,0,100))
+    draws,tris,hits,duration=totals(args.case) if args.case else (args.calls,250000,200-mats,20)
+    if effect and args.tile_size!=256:parser.error('Effects require --tile-size 256')
+    if args.tile_size and ((mats,tex)!=(24,24) or args.grouped):
+        parser.error('Resolution sweep requires --palette 24 24 without grouping')
+    if args.palette or args.grouped or args.repeat:
+        if args.calls!=200 or not 1<=tex<=mats<=24 or mats%tex:
+            parser.error('Use --calls 200 and --palette M T with 1 <= T <= M <= 24 and T dividing M')
     if args.present and not args.benchmark:parser.error('--present requires a benchmark')
     if args.benchmark and not args.present:args.present='immediate'
     label=f'{args.benchmark}-{args.present}' if args.present else args.benchmark
+    if args.benchmark=='district':
+        label+='-'+str(args.stress)+('s' if args.serial else 'p')
+    if args.calls:label+=f'-calls{args.calls}'
+    if mats:
+        size=f'-px{args.tile_size}' if args.tile_size else ''
+        if effect:size+='-fx'+args.effect
+        if args.case:size+='-case'+args.case
+        label+=f'-m{mats}t{tex}'+size+('-grouped' if args.grouped else '')+('-repeat' if args.repeat else '')
     if args.benchmark:
         import hashlib
         if args.present=='immediate' and b'VITA3K_MCP_PRESENT_IMMEDIATE' not in exe.read_bytes():
             raise ValueError('This executable lacks Immediate support. Run tools/link_mcp.py on the prepared Release build or use --present default for a control.')
         build=json.loads((OUT/'build-report.json').read_text())
+        if bool(effect)!=build.get('effects',False):raise ValueError('Check --effects build flag')
         if args.project or build.get('benchmark')!=args.benchmark or hashlib.sha256(PACKAGE.read_bytes()).hexdigest()!=build['sha256']:
             raise ValueError('Build the requested benchmark first')
-    folder=OUT/'smoke';pref=folder/'pref';mail=folder/'mail'
+    folder=OUT/('district-profile' if args.benchmark=='district' else 'smoke');pref=folder/'pref';mail=folder/'mail'
+    if args.benchmark=='district' and folder.exists():raise FileExistsError(folder)
     for name in ('vs0','os0','sa0'):
         source=firmware/name;destination=pref/name
         if not source.is_dir():raise ValueError('Firmware directory missing: '+str(source))
@@ -34,7 +68,14 @@ def main():
         for name in package.namelist():
             target=pref/'ux0/app/FIVEN0001'/name
             if not target.resolve().is_relative_to((pref/'ux0/app/FIVEN0001').resolve()):raise ValueError('Invalid package path')
-            target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(package.read(name))
+            target.parent.mkdir(parents=True,exist_ok=True)
+            if args.benchmark=='district' and name.endswith('.f5x'):
+                target.hardlink_to(OUT/name)
+            else:target.write_bytes(package.read(name))
+    if args.benchmark=='district':
+        control=pref/'ux0/data/fiveengine/route.txt'
+        control.parent.mkdir(parents=True,exist_ok=True)
+        control.write_text(f'{args.stress} {int(not args.serial)} {args.calls or 0} {mats} {tex} {int(args.grouped)} {args.tile_size or 128} {effect} {budget} {extras} {speed}')
     if args.project:
         installed=pref/'ux0/app/FIVEN0001';manifest=(installed/'project.f5p').read_bytes();count=struct.unpack_from('<I',manifest,16)[0];offset=struct.unpack_from('<I',manifest,44)[0]
         for i in range(count):
@@ -72,7 +113,7 @@ def main():
             cwd=folder,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         try:
             if args.benchmark:
-                samples={};deadline=time.monotonic()+65
+                samples={};deadline=time.monotonic()+45+duration
                 while time.monotonic()<deadline:
                     if process.poll() is not None:raise RuntimeError('Stopped')
                     try:
@@ -83,10 +124,10 @@ def main():
                         samples[r['sample']]=r
                         print(r['sample'],r['triangles'],r['fps'],r['resource_errors'],flush=True)
                         if len(samples)==1:before,_=command('status')
-                        if r['sample'] in (4,11,18,25,32):
+                        if r['sample'] in (4,11,18,25,12+duration):
                             _,pic=command('screenshot')
                             pic.replace(OUT/f"benchmark-{label}-{r['sample']}.png")
-                        if r['sample']>=35:break
+                        if r['sample']>=15+duration:break
                     time.sleep(.18)
                 if not samples:raise RuntimeError('No valid telemetry on port 31338')
                 after,_=command('status')
@@ -100,7 +141,34 @@ def main():
                             emulator_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),immediate=immediate,samples=list(samples.values()),
                             build=json.loads((OUT/'build-report.json').read_text()))
                 if args.present=='immediate' and mode!='Immediate':raise RuntimeError('Immediate mode unavailable')
-                if mode=='unknown' or len(samples)<33 or max(r['fps'] for r in samples.values())<=60:raise RuntimeError('Check presentation mode or missing samples')
+                if args.benchmark=='district':
+                    rows=pref/'ux0/data/fiveengine/district.jsonl'
+                    report['district']=[json.loads(line) for line in rows.read_text().splitlines()]
+                    if any(row['errors'] or row['misses'] or row['worker_errors'] or row['stress']!=args.stress or row['parallel']!=int(not args.serial) for row in report['district']) or report['district'][-1]['t']<7+duration:
+                        raise RuntimeError('Incomplete district route')
+                    if args.case and any((r['budget'],r['extras'],r['speed'])!=(budget,extras,speed) for r in report['district']):
+                        raise RuntimeError('Wrong suite configuration')
+                    if effect:
+                        shadows=effect in (3,6)
+                        if any(r['effect']!=effect or r['detail']!=(effect in (4,6)) for r in report['district']):
+                            raise RuntimeError('Unexpected shader mode')
+                        if any(s['local_lights']!=(4 if effect in (5,6) else 0) or
+                               s['shadow_bytes']!=(1048576 if shadows else 0) or bool(s['shadow_draws'])!=shadows
+                               or s['feature_errors'] or s['resource_errors'] for s in report['samples'][1:]):
+                            raise RuntimeError('Unexpected lighting counters')
+                    if mats:
+                        if any(r['tile_size']!=(args.tile_size or 128) for r in report['district']):
+                            raise RuntimeError('Unexpected texture dimensions')
+                        expected=0 if tex==1 else mats-1 if args.grouped else 199
+                        if any((r['variants'],r['images'],r['grouped'],r['changes'])!=(mats,tex,int(args.grouped),expected)
+                               for r in report['district'][1:]) or any(s['material_hits']!=hits for s in report['samples'][1:]):
+                            raise RuntimeError('Incorrect material or texture load')
+                    if args.calls:
+                        if any(row['target']!=args.calls or row['bad'] for row in report['district']):
+                            raise RuntimeError('Incorrect per-frame draw budget')
+                        if any(row['draw_calls']!=draws or row['triangles']!=tris for row in report['samples'][1:]):
+                            raise RuntimeError('Incorrect telemetry totals')
+                if mode=='unknown' or len(samples)<33 or (args.benchmark!='district' and max(r['fps'] for r in samples.values())<=60):raise RuntimeError('Check presentation mode or missing samples')
                 (OUT/f'benchmark-{label}.json').write_text(json.dumps(report,indent=2))
                 return
             time.sleep(8)

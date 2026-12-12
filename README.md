@@ -5,6 +5,8 @@ Engine de jogos em C com foco no PlayStation Vita e API independente do conteudo
 **[Manual completo em português](docs/README.md)** — início, arquitetura,
 sistemas, renderização, referência de API e diagnóstico.
 
+[Leitura de catálogos externos](docs/catalogo.md) e inspeção de componentes em ARM.
+
 Inclui cena 3D, streaming assincrono com orcamentos, materiais texturizados e
 iluminados, audio PCM/WAV, HDR configuravel, animacao CPU, colisao, navegacao,
 simulacao de particulas e telemetria HTTP. Sombras direcionais, luzes locais,
