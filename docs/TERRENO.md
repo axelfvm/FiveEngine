@@ -48,7 +48,7 @@ garantia de tempo. Com pressão de memória, o detalhe distante cede lugar à
 cobertura. Sem espaço para troca, o refinamento pode ficar bloqueado.
 O catálogo e as alturas ainda ficam em RAM. Uma região com muitas malhas de
 cobertura distintas exigirá paginação ou agrupamento para caber no limite
-global de 64 malhas.
+global de 255 malhas.
 
 ## Apoio e telemetria
 

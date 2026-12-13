@@ -10,7 +10,7 @@ project. All changes belong to this repository.
 | System | Current implementation | Bounds and ownership |
 | --- | --- | --- |
 | Lifecycle/input | load/update/draw/unload, normalized sticks, deadzone, buttons, inactivity refresh | One presenting thread; application state via user pointer |
-| Rendering | Colored meshes, PNG sprites, procedural RGBA textures, lit textured surfaces | 64 mesh, 64 texture, 64 material slots; generation handles |
+| Rendering | Colored meshes, PNG sprites, procedural RGBA textures, lit textured surfaces | 255 mesh, 255 texture, 255 material slots with generation handles |
 | Materials | Tint, directional/ambient lighting, emissive factor, alpha test/blend, two-sided surfaces, inverse-transpose normals | Material retains its texture; release material before texture |
 | Local lighting | Point/spot forward illumination with finite-radius falloff | Up to four caller-selected world-space lights |
 | Shadows | Cached directional map, alpha-tested static/skinned casters, optional 2x2 PCF | 128/256/512 resolution, 1..60 Hz, explicit caster budget |

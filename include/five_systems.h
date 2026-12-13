@@ -67,6 +67,10 @@ FiveMesh five_surface_load(const char *name);
 /* Draw a contiguous subset of a rigid triangle list. Units are triangles. */
 void five_surface_draw_range(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,
                              const FiveMat4 *vp,unsigned first,unsigned triangles);
+/* Static opaque LDR surfaces, texture only or fixed daylight. No material tint. */
+typedef enum { FIVE_FAST=1, FIVE_LAMBERT=2 } FiveOpaqueStyle;
+int five_opaque_prepare(void);
+void five_opaque_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *vp,FiveOpaqueStyle style);
 void five_surface_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *view_projection);
 int five_lighting_set(const FiveLighting *lighting);
 /* Bounded forward lights. direction=(0,0,0) selects a point light; otherwise

@@ -14,7 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 /* GPU resources never move while submitted. The low 8 bits encode slot+1. */
-enum {RESOURCE_CAPACITY=64};
+enum {RESOURCE_CAPACITY=255};
+_Static_assert(RESOURCE_CAPACITY<=255,"resource index must fit nonzero handle byte");
 typedef struct {vita2d_color_vertex *vertices;uint16_t *indices;SceUID memory;unsigned count,bytes,generation,kind,bones;FiveWaterConfig water;} Mesh;
 typedef struct {vita2d_texture *texture;unsigned generation,references;} Texture;
 static Mesh meshes[RESOURCE_CAPACITY];

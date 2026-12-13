@@ -98,8 +98,55 @@ def summarize(run):
             moving_skin_draws=delta('skin_draws'),peak_waiting=max(b['waiting'] for a,b in moving))
     return summary
 
+def converter_summary(layer=None):
+    source=json.loads((OUT/('district-suite-input.json' if layer else 'district-converter-input.json')).read_text())
+    run=json.loads((OUT/('benchmark-district-immediate-0p-converter'+('-layers-'+layer if layer else '')+'.json')).read_text())
+    if not (run['build']['demo_stdin'] and run['presentation']=='Immediate'
+            and run['external_demo_sha256']==source['sha256'] and run['after']['ticks']>run['before']['ticks']):
+        raise ValueError('Mismatched demo or presentation mode')
+    rows=run['district']
+    samples=run['samples']
+    if len(rows)!=35 or len(samples)!=35:
+        raise ValueError('Incomplete measurement')
+    for i,(row,s) in enumerate(zip(rows,samples),1):
+        if (s['sample']!=i or abs(row['fps']-s['fps'])>.02 or
+                any(row[k] for k in ('errors','skipped','misses','worker_errors')) or
+                any(s[k] for k in ('resource_errors','feature_errors','stream_errors','frame_errors','uniform_overflows'))):
+            raise ValueError(f'Invalid sample {i}')
+    last=rows[-1]
+    if last['waiting'] or last['x']!=3400 or not last['swaps'] or not last['bc'] or last['bc']!=last['uploads']:
+        raise ValueError('Incomplete route or missing native uploads')
+    pairs={'peak_resident':'map_calls','peak_staged':'surface_slots','peak_textures':'transition_textures',
+           'peak_payload':'transition_texture_bytes'}
+    peaks={k:dict(observed=last[k],estimated=source['report']['peaks'][v]['value']) for k,v in pairs.items()}
+    peaks['peak_slot']=dict(observed=last['peak_slot'],estimated=16)
+    summary=dict(component=source['sha256'],build=run['build']['sha256'],presentation=run['presentation'],
+                 peaks=peaks,totals={k:last[k] for k in ('frame','loads','evictions','swaps','hits','uploads','misses','errors','skipped')})
+    for name,start,end in [('stationary',0,7),('moving',7,27),('stopped',27,40)]:
+        group=[samples[i] for i in range(1,len(rows)) if rows[i-1]['t']>=start and rows[i]['t']<=end]
+        summary[name]=dict(median_fps=median(r['fps'] for r in group),min_fps=min(r['fps'] for r in group),
+            worst_ms=max(r['worst_ms'] for r in group),
+            ranges={k:[min(s[k] for s in group),max(s[k] for s in group)] for k in ('triangles','draw_calls')})
+    summary['exceeded']=[k for k,v in peaks.items() if v['observed']>v['estimated']]
+    if layer:
+        m=summary['moving']
+        moving=[i for i in range(1,len(rows)) if rows[i-1]['t']>=7 and rows[i]['t']<=27]
+        m.update(over33=sum(rows[i]['over33'] for i in moving),
+                 layer_calls=last['layer_calls'],layer_triangles=last['layer_triangles'],
+                 skin_draws=samples[-1]['skin_draws']//last['frame'],windows=len(moving))
+        for k in ('update_ms','render_ms','submit_ms','fence_ms','swap_ms','mesh_bytes'):
+            m[k]=median(samples[i][k] for i in moving)
+        summary['emulator']=run['emulator_sha256']
+        return summary
+    (OUT/'district-converter-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
+    print(summary)
+
+
 if __name__=='__main__':
     import sys
+    if sys.argv[1:]==['--converter']:
+        converter_summary()
+        sys.exit(0)
     sweep=sys.argv[1:]==['--calls']
     runs=[f'250p-calls{n}' for n in (50,100,200,500,1000)] if sweep else sys.argv[1:] or ['0p','100p','250p','500p','250s']
     palettes=sys.argv[1:]==['--materials']

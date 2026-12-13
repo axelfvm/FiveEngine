@@ -44,6 +44,16 @@
     "program": "75c6a242770c4f88edcb1e19326fba2dda2225e111c82fbddab75c21b8d8d9db",
     "compiler": "64abd485066d4cc191cb565fdc8aa30c616fb492431c1852707969f042b3dcc5"
   },
+  "opaque_fast_f": {
+    "source": "615af4331a055a93afccfdffecbc556786dd858e3cbac79b73db1f320552dcbb",
+    "program": "92a4a723e693e65e41b543041e9d7850daf760fbe6a1164cac7958710fc07473",
+    "compiler": "64abd485066d4cc191cb565fdc8aa30c616fb492431c1852707969f042b3dcc5"
+  },
+  "opaque_lambert_f": {
+    "source": "4b35dba56fe32bb4f07cc9894a7e6bc0abb45e1fa9406e0b0f01b891b4f1c395",
+    "program": "e8617c40b1704a1e202d17a0e9bcfadbe7bd42f748e5c54911d0c7e7c3e3e5e8",
+    "compiler": "64abd485066d4cc191cb565fdc8aa30c616fb492431c1852707969f042b3dcc5"
+  },
   "shadow_f": {
     "source": "a1d029806c7c4c505171dc11b95293a3d8e408e1aa157e2ce729a7db1a292007",
     "program": "405179add4406fea2af7f455651b6133db880d92ef89f686e9faca6f9658741d",

@@ -40,8 +40,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',type=Path,help='Authored JSON project with an application entry')
     parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district'],nargs='?',const='indexed')
+    parser.add_argument('--demo-stdin',action='store_true',help='Read a framed DEMO1 district from stdin')
     parser.add_argument('--effects',action='store_true')
     args=parser.parse_args()
+    if args.demo_stdin and (args.benchmark!='district' or args.effects):parser.error('Use --benchmark district without effects')
     if args.effects and args.benchmark!='district':parser.error('--effects requires district')
     if args.benchmark and args.project:parser.error('Choose a single sample')
     from build_shaders import verify
@@ -58,7 +60,13 @@ def main():
         if args.effects:
             effects_program()
             app_flags+=['-DFIVE_DISTRICT_EFFECTS','-Isrc','-I'+str(OUT/'shaders'),'src/vita/five_vita.c']
-        package_assets=generate(OUT)
+        if args.demo_stdin:
+            import sys
+            from district_fixture import receive
+            app_flags.append("-DDISTRICT_EXTERNAL")
+            package_assets=receive(OUT,sys.stdin.buffer)
+        else:
+            package_assets=generate(OUT)
     elif args.benchmark=='city':
         from city_fixture import generate
         entry=ROOT/'examples/city.c'
@@ -117,7 +125,7 @@ def main():
         assert archive.testzip() is None
         assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo',*package_assets}
     report=dict(vpk=str(target),sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                external_data_required=False,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects)
+                external_data_required=args.demo_stdin,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects,demo_stdin=args.demo_stdin)
     (OUT/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
 

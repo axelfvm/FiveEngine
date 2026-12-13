@@ -22,7 +22,12 @@ def main():
     parser.add_argument('--grouped',action='store_true')
     parser.add_argument('--repeat',action='store_true')
     parser.add_argument('--serial',action='store_true')
+    from layer_suite import MASKS
+    parser.add_argument('--layer',choices=[*MASKS,'dynamic'])
     args=parser.parse_args();exe=args.exe.resolve();firmware=args.firmware.resolve()
+    dynamic=args.layer=='dynamic'
+    mask=31 if dynamic else MASKS.get(args.layer,0)
+    if args.layer and args.benchmark!='district':parser.error('Layer suite requires district')
     if args.calls and (args.benchmark!='district' or args.stress!=250 or args.serial):
         parser.error('Call comparison requires --benchmark district --stress 250 and parallel preparation')
     mats,tex=args.palette or (0,0)
@@ -30,6 +35,7 @@ def main():
     if args.case and (effect!=6 or args.repeat):parser.error('Suite requires combined effects')
     budget,extras,speed=CASES.get(args.case,(250000,0,100))
     draws,tris,hits,duration=totals(args.case) if args.case else (args.calls,250000,200-mats,20)
+    if dynamic:duration=155
     if effect and args.tile_size!=256:parser.error('Effects require --tile-size 256')
     if args.tile_size and ((mats,tex)!=(24,24) or args.grouped):
         parser.error('Resolution sweep requires --palette 24 24 without grouping')
@@ -52,6 +58,15 @@ def main():
         if args.present=='immediate' and b'VITA3K_MCP_PRESENT_IMMEDIATE' not in exe.read_bytes():
             raise ValueError('This executable lacks Immediate support. Run tools/link_mcp.py on the prepared Release build or use --present default for a control.')
         build=json.loads((OUT/'build-report.json').read_text())
+        if build.get('demo_stdin'):
+            if args.stress or args.serial or args.present!='immediate':raise ValueError('Use unmodified demo settings')
+            label+='-converter'
+            suite='#define DISTRICT_LAYERS ' in (OUT/'district_buildings.h').read_text()
+            if dynamic!=('#define DISTRICT_DYNAMIC ' in (OUT/'district_buildings.h').read_text()):raise ValueError('Check dynamic build')
+            if suite!=bool(args.layer):raise ValueError('Check synthetic layer build')
+        if args.layer:
+            if not build.get('demo_stdin'):raise ValueError('Expected converter build')
+            label+='-layers-'+args.layer
         if bool(effect)!=build.get('effects',False):raise ValueError('Check --effects build flag')
         if args.project or build.get('benchmark')!=args.benchmark or hashlib.sha256(PACKAGE.read_bytes()).hexdigest()!=build['sha256']:
             raise ValueError('Build the requested benchmark first')
@@ -72,10 +87,19 @@ def main():
             if args.benchmark=='district' and name.endswith('.f5x'):
                 target.hardlink_to(OUT/name)
             else:target.write_bytes(package.read(name))
+    if args.benchmark=='district' and build.get('demo_stdin'):
+        marker=json.loads((OUT/'manifest.json').read_bytes())
+        name=marker['tasks']['city']['files']['component']
+        if Path(name).name!=name or not name.endswith('.f5x') or (OUT/name).is_symlink():
+            raise ValueError('Invalid demo asset path')
+        digest=hashlib.sha256((OUT/name).read_bytes()).hexdigest()
+        if name!='f5_'+digest+'.f5x' or (OUT/'manifest.json').read_bytes()!=(pref/'ux0/app/FIVEN0001/manifest.json').read_bytes():
+            raise ValueError('Demo package mismatch')
+        (pref/'ux0/app/FIVEN0001'/name).hardlink_to(OUT/name)
     if args.benchmark=='district':
         control=pref/'ux0/data/fiveengine/route.txt'
         control.parent.mkdir(parents=True,exist_ok=True)
-        control.write_text(f'{args.stress} {int(not args.serial)} {args.calls or 0} {mats} {tex} {int(args.grouped)} {args.tile_size or 128} {effect} {budget} {extras} {speed}')
+        control.write_text(f'{args.stress} {int(not args.serial)} {args.calls or 0} {mats} {tex} {int(args.grouped)} {args.tile_size or 128} {effect} {budget} {extras} {speed} {mask}')
     if args.project:
         installed=pref/'ux0/app/FIVEN0001';manifest=(installed/'project.f5p').read_bytes();count=struct.unpack_from('<I',manifest,16)[0];offset=struct.unpack_from('<I',manifest,44)[0]
         for i in range(count):
@@ -124,7 +148,8 @@ def main():
                         samples[r['sample']]=r
                         print(r['sample'],r['triangles'],r['fps'],r['resource_errors'],flush=True)
                         if len(samples)==1:before,_=command('status')
-                        if r['sample'] in (4,11,18,25,12+duration):
+                        captures=(5,12,21,31,43,54,64,73,77,81,92,112,132,152,168) if dynamic else (4,11,18,25,12+duration)
+                        if r['sample'] in captures:
                             _,pic=command('screenshot')
                             pic.replace(OUT/f"benchmark-{label}-{r['sample']}.png")
                         if r['sample']>=15+duration:break
@@ -144,8 +169,34 @@ def main():
                 if args.benchmark=='district':
                     rows=pref/'ux0/data/fiveengine/district.jsonl'
                     report['district']=[json.loads(line) for line in rows.read_text().splitlines()]
+                    if dynamic:
+                        report.update(external_demo_sha256=digest,layer=args.layer)
+                        (OUT/f'benchmark-{label}.json').write_text(json.dumps(report,indent=2))
+                        from dynamic_report import summarize
+                        summarize(report)
+                        return
                     if any(row['errors'] or row['misses'] or row['worker_errors'] or row['stress']!=args.stress or row['parallel']!=int(not args.serial) for row in report['district']) or report['district'][-1]['t']<7+duration:
                         raise RuntimeError('Incomplete district route')
+                    if build.get('demo_stdin'):
+                        report['external_demo_sha256']=digest
+                        rows=report['district']
+                        if args.layer:
+                            meta=json.loads((OUT/'district-suite-input.json').read_text())
+                            active=[p for p in meta['layers']['records'] if p['bit']&mask]
+                            calls=sum(p['count'] for p in active)
+                            tris=sum(p['count']*p['triangles'] for p in active)
+                            skin=sum(p['count'] for p in active if p['bones'])
+                            if digest!=meta['sha256'] or any((r['mask'],r['layer_calls'],r['layer_triangles'],r['layer_errors'])
+                                    !=(mask,calls,tris,0) for r in rows[1:]):
+                                raise RuntimeError('Layer submission mismatch')
+                            if any(s['feature_errors'] or s['resource_errors'] or s['skin_draws']!=skin*r['frame']
+                                   for s,r in zip(report['samples'],rows)):
+                                raise RuntimeError('Resource or skin draw mismatch')
+                            report['layer']=args.layer
+                        if (max(r['resident'] for r in rows)<=64 or max(r['largest'] for r in rows)<=8 or
+                                max(r['active_textures'] for r in rows)<=32 or any(r['skipped'] for r in rows)
+                                or not rows[-1]['swaps'] or rows[-1]['waiting'] or rows[-1]['x']!=3400):
+                            raise RuntimeError('Insufficient converter demo coverage')
                     if args.case and any((r['budget'],r['extras'],r['speed'])!=(budget,extras,speed) for r in report['district']):
                         raise RuntimeError('Wrong suite configuration')
                     if effect:

@@ -28,14 +28,14 @@ O leitor valida a estrutura do rodapé e o SHA-256 dos blocos solicitados. A lei
 
 1. Zere FiveBundleStream e preencha FiveBundleGrid com a origem, dimensões, tamanho da célula, distâncias, histerese e buffers. Use a mesma grade da preparação. A distância final chega a três vezes o lado da célula. A janela tem lado igual a 2 vezes o arredondamento para cima de far_distance / size, mais 1.
 2. Reserve uma fatia de triângulos e caixas por posição da janela, inclusive nas bordas. Informe os limites por fatia e as capacidades totais em elementos. Mantenha os buffers e o mundo válidos até five_bundle_stream_shutdown.
-3. Chame five_bundle_stream_init e, antes de cada desenho, five_bundle_stream_update com a posição de foco. A seleção considera a distância horizontal até a borda da célula. O carregador aceita até oito pacotes opacos por nível e prepara no máximo um por chamada. A troca ocorre quando o conjunto inteiro estiver pronto. A aplicação continua usando five_world_draw e deve reservar espaço para o nível em preparação.
+3. Chame five_bundle_stream_init e, antes de cada desenho, five_bundle_stream_update com a posição de foco. A seleção considera a distância horizontal até a borda da célula. O carregador aceita até 16 pacotes opacos por nível e prepara no máximo um por chamada. A troca ocorre quando o conjunto inteiro estiver pronto. A aplicação continua usando five_world_draw e deve reservar espaço para o nível em preparação.
 4. Consulte five_bundle_stream_support em coordenadas mundiais. A colisão independe do detalhe visual. A busca cobre as células residentes com triângulos, inclusive nas emendas. O retorno zero indica falta de apoio confirmado. Não use uma altura arbitrária quando uma célula ainda estiver pendente.
 5. Uma falha interrompe a tentativa daquele nível e preserva a malha anterior. Consulte errors, skipped, loads, swaps e evictions. Use five_bundle_stream_retry após corrigir a causa. Grupos sem suporte são contabilizados em skipped. Finalize fora de um passe de desenho.
 
 ### Orçamentos e previsão
 
 - Para acesso direto por célula, forneça index e index_capacity com uma entrada FiveBundleCellIndex por coluna e linha. Sem esse vetor, a consulta percorre o mapa de chaves. Reserve um vetor exclusivo por janela.
-- texture_budget limita o custo estimado dos pixels residentes com alinhamento de linha e de página. Zero seleciona 8 MiB. O limite exclui metadados do driver, recursos aguardando a GPU e buffers de trabalho. Há 32 entradas por janela. Superfícies de uma mesma textura e mip compartilham o recurso. A troca exige espaço para o nível anterior e o novo. Quando o limite é atingido, sai a entrada sem referências usada há mais tempo.
+- texture_budget limita o custo estimado dos pixels residentes com alinhamento de linha e de página. Zero seleciona 8 MiB. O limite exclui metadados do driver, recursos aguardando a GPU e buffers de trabalho. Há 96 entradas por janela. Superfícies de uma mesma textura e mip compartilham o recurso. A troca exige espaço para o nível anterior e o novo. Quando o limite é atingido, sai a entrada sem referências usada há mais tempo.
 - HD, LOD e SLOD usam os níveis 0, 1 e 2, limitados aos registros Level existentes. Sem registros, usa-se o nível base. O leitor solicita os blocos que contêm o cabeçalho e o nível escolhido. Um bloco pode conter mais de um mip.
 - Após a atualização, five_bundle_stream_predict aceita foco, velocidade mundial por segundo e horizonte em segundos. Quando ocioso, o leitor antecipa colisão e geometria de uma célula externa, com até quatro pedidos e um quarto do orçamento de leitura. Horizonte zero cancela a previsão. Pedidos exclusivos em fila podem ser descartados. Uma leitura já iniciada termina no trabalhador.
 - Observe pending, requests, requested_bytes, cancelled, prefetch_requests, texture_uploads, texture_hits, texture_evictions e texture_bytes. Os pedidos podem ser satisfeitos pelo cache. Encerre a janela antes de five_stream_shutdown.
@@ -101,3 +101,36 @@ Com a ponte Immediate e a compilação `--benchmark district --effects` prontas,
 Os cinco casos geo medem 250 mil, 500 mil, 750 mil, 1 milhão e 2 milhões de triângulos enviados em 200 chamadas principais. As grades densas são subdivididas em faixas contíguas com transformações próprias quando ultrapassam o limite da malha. Isso também pode afetar o reaproveitamento de matrizes. O teste não aumenta a quantidade de prédios. O percurso de 2 km usa velocidade de 100 m/s, exceto stream, que usa 50 m/s. O carregamento usa os dados sintéticos locais do emulador.
 
 Alpha adiciona 16 cartões com recorte e 16 translúcidos. Skin acrescenta 16 figuras de 1.920 triângulos enviados, com dez articulações e um peso por vértice. As poses são calculadas na CPU e a deformação ocorre na GPU. Essas figuras e os cartões acompanham a câmera para manter a carga visível e não projetam sombras. Full combina as cargas extras com geo500. As chamadas e os triângulos das sombras ficam fora dos totais do passe principal.
+
+### Distrito externo de validação
+
+A opção `tools/build.py --benchmark district --demo-stdin` recebe pelo fluxo binário padrão uma linha JSON DEMO1 com synthetic=true, tamanho size, sha256 e report.ok=true, seguida de um único componente F5X1. A cena deve ser uma grade 13 × 7 com células de 400 m, origem zero, piso plano com dois triângulos de colisão por célula e materiais opacos. Use apenas entradas de teste confiáveis. O índice e a arena de tokens têm dimensões calculadas na compilação. O pacote de teste usa um vínculo para o componente no perfil do emulador.
+
+Execute o teste district com a ponte Immediate sem carga artificial. O comando `python -B tools/district_report.py --converter` compara os picos da rota com as estimativas e grava district-converter-summary.json. As contagens de superfícies residentes incluem objetos fora do enquadramento. A contagem com preparação também inclui os pacotes temporários de uma troca de LOD. A métrica de texturas ativas conta as entradas com referências, sem as entradas ociosas do cache. A validação não ativa o modo de jogo do catálogo.
+
+### Bateria de camadas sintéticas
+
+O exemplo district com --demo-stdin aceita um bloco LAB1 opcional no início do mesmo F5X1. O cabeçalho layers informa bytes, sha256 e records. A recepção verifica o intervalo no índice e seu resumo antes da compilação. O exemplo é restrito a entradas sintéticas confiáveis no modo de inspeção.
+
+Com a versão Immediate da ponte pronta e o pacote de exemplo compilado, execute na raiz da engine o comando abaixo com o executável e o perfil de firmware locais.
+
+```powershell
+python -B tools/layer_suite.py --exe build/mcp-probe/Vita3K.exe --firmware <perfil>
+```
+
+A bateria percorre 2 km a 100 m/s, com alcance de 1 km e resolução 960 × 544. A cidade usa seleção espacial e carregamento progressivo. Os cinco grupos extras ficam residentes e acompanham a câmera para manter a carga prevista durante a rota. Os bonecos compartilham uma pose animada e fazem um desenho por instância. Não há simulação de multidão. O exemplo não mede seleção espacial nem troca de LOD desses cinco grupos. As estimativas de residência do distrito abrangem só a cidade.
+
+O script testa controle, emissão, recorte alfa, transparência, personagens, geometria densa e conjunto. Repete emissão e controle em ordem inversa. Cada execução valida os contadores e limpa o perfil após sucesso. Para retomar uma execução interrompida, feche o emulador privado, limpe seu perfil com tools/clean_validation.py --district profile e use --start com o nome do caso. A consolidação em build/district-layers-summary.json exige hashes idênticos, 35 amostras por execução e diferença de pixels em duas capturas estacionárias para cada camada ativa. O cálculo em movimento inclui apenas janelas inteiras entre 7 e 27 segundos. O campo delta_ms compara os inversos das medianas de FPS com o primeiro controle.
+
+### Rota com posições por célula
+
+O cabeçalho DEMO1 com placement_sha256 identifica um intervalo adicional de 91 páginas de 1 KiB depois de LAB1. Cada página traz 64 posições fixas no mundo. O exemplo carrega a página quando a célula correspondente tem superfícies disponíveis e libera o espaço para reutilização quando ela sai. Em memória há 49 posições de página. Os cinco protótipos compartilham recursos de GPU durante a sessão. Cada personagem visível amostra a animação com fase e velocidade próprias. Os vidros são ordenados do mais distante para o mais próximo. Os níveis de detalhe reduzem a densidade das instâncias. O suporte é consultado no foco da câmera sobre terreno plano.
+
+Após uma compilação --benchmark district --demo-stdin com esse cabeçalho, use a ponte local.
+
+```powershell
+python -B tools/smoke_vita3k.py --benchmark district --layer dynamic --exe build/mcp-probe/Vita3K.exe --firmware <perfil>
+python -B tools/dynamic_report.py
+```
+
+A sessão usa 170 amostras. O relatório em build/district-dynamic-summary.json separa janelas inteiras por etapa. A câmera fica na rua até o fim do trecho de 60 km/h e sobe nas etapas seguintes. Os FPS entre etapas refletem também essa mudança de enquadramento. velocity é a velocidade longitudinal em m/s e speed é o parâmetro legado da rota simples. settle_us mede o maior tempo acumulado de estabilização das células após um salto. A verificação de memória compara malhas, texturas e streaming em quatro voltas, sem medir toda a memória do processo. Após verificar o relatório e as capturas, aplique a limpeza do distrito.

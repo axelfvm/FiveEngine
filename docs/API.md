@@ -69,9 +69,9 @@ canais inteiros 0..255, no formato little endian RGBA.
 
 FiveMesh é usado pelos diferentes tipos de malha, mas a função de desenho
 precisa corresponder ao tipo criado. Não há conversão automática entre tipos.
-As 64 posições de malhas são compartilhadas entre coloridas, superfícies,
-skinning e água. Há 64 posições de texturas e 64 de materiais; isso não é
-um orçamento agregado em bytes para todas as texturas.
+As 255 posições de malhas são compartilhadas entre coloridas, superfícies,
+skinning e água. Há 255 posições de texturas e 255 de materiais. O limite de posições é independente do
+orçamento de memória das texturas.
 
 ## Superfícies, iluminação e recursos avançados
 

@@ -76,7 +76,7 @@ int five_bundle_component(const FiveBundleFile *file,const void *data,size_t byt
                           FiveBundleToken *scratch,unsigned capacity,FiveBundleComponent *out);
 /* Rolling window of resident components. All buffers are caller-owned.
  * Initialize stream storage to zero. Keep the component and its tokens alive. */
-enum { FIVE_BUNDLE_PARTS=8 };
+enum { FIVE_BUNDLE_PARTS=16 };
 typedef struct { unsigned packets,collision; } FiveBundleCellIndex;
 typedef struct {
     FiveVec3 origin;
@@ -99,7 +99,7 @@ typedef struct {
     FiveEntity entities[FIVE_BUNDLE_PARTS];
     unsigned key,live,initialized,counts[3],mask,tier,target,failed,count;
 } FiveBundleSlot;
-enum { FIVE_BUNDLE_READS=16, FIVE_BUNDLE_TEXTURES=32 };
+enum { FIVE_BUNDLE_READS=16, FIVE_BUNDLE_TEXTURES=96 };
 typedef struct { FiveBlob blob; unsigned offset,bytes,verified; } FiveBundleRead;
 typedef struct FiveBundleStreamTag {
     FiveWorld *world;

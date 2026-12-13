@@ -112,3 +112,58 @@ def generate(out):
     (out/'district_buildings.h').write_text('static const unsigned short buildings[][5]={'+
         ','.join('{%d,%d,%d,%d,%d}'%b for b in buildings)+'};\n')
     return files
+
+
+def receive(out,stream):
+    """Accept only a bounded synthetic district. The asset stays outside the package."""
+    info=json.loads(stream.readline(65536))
+    size=info['size']
+    if (info['format']!='DEMO1' or info['synthetic'] is not True or type(size)!=int
+            or not 12<size<=32*1024*1024 or info['report']['ok'] is not True):
+        raise ValueError('Invalid demo header')
+    raw=stream.read(size)
+    digest=sha256(raw).hexdigest()
+    if len(raw)!=size or digest!=info['sha256'] or raw[-4:]!=b'F5X1' or stream.read(1):
+        raise ValueError('Invalid demo payload')
+    n=int.from_bytes(raw[-12:-4],'little')
+    if not 0<n<=min(size-12,4*1024*1024):
+        raise ValueError('Invalid footer size')
+    def tokens(v):
+        if isinstance(v,dict):return 1+len(v)+sum(map(tokens,v.values()))
+        if isinstance(v,list):return 1+sum(map(tokens,v))
+        return 1
+    count=tokens(json.loads(raw[-12-n:-12]))
+    if count>600000:raise ValueError('Demo token limit')
+    name=f'f5_{digest}.f5x'
+    doc=dict(format='DEMO1',publisher='pc-five-direct-1',runtime_ready=False,
+             files={name:dict(size=size,sha256=digest)},
+             tasks=dict(city=dict(kind='scene',needs={},files=dict(component=name),sha256=digest)))
+    compact=lambda v:json.dumps(v,separators=(',',':')).encode()
+    doc['catalog_sha256']=sha256(compact(doc)).hexdigest()
+    header=('static const unsigned short buildings[1][5]={{0}};\n'
+            f'#define DISTRICT_TOKENS {count}\n#define DISTRICT_FOOTER {n}\n')
+    if 'layers' in info:
+        meta=info['layers']
+        length=meta['bytes']
+        if (type(length)!=int or not 4<length<=min(size-n-12,4194304) or raw[:4]!=b'LAB1'
+                or sha256(raw[:length]).hexdigest()!=meta['sha256']
+                or json.loads(raw[-12-n:-12])[0].get(meta['sha256'])!=[0,length]):
+            raise ValueError('Invalid synthetic layers')
+        header+=f'#define DISTRICT_LAYERS {length}\n'
+    dynamic='placement_sha256' in info
+    if dynamic:
+        key=info['placement_sha256']
+        if ('layers' not in info or json.loads(raw[-12-n:-12])[0].get(key)!=[length,91*1024]
+                or sha256(raw[length:length+91*1024]).hexdigest()!=key):
+            raise ValueError('Unexpected placement pages')
+        header+='#define DISTRICT_DYNAMIC 1\n'
+    files={name:raw,'manifest.json':compact(doc)+b'\n','district_buildings.h':header.encode()}
+    for key,value in files.items():
+        path=out/key
+        if path.is_symlink() or (path.exists() and path.read_bytes()!=value):
+            raise FileExistsError(path)
+    for key,value in files.items():
+        if not (out/key).exists():(out/key).write_bytes(value)
+    info.update(index_bytes=n,tokens=count)
+    (out/('district-dynamic-input.json' if dynamic else 'district-suite-input.json' if 'layers' in info else 'district-converter-input.json')).write_text(json.dumps(info,indent=2))
+    return {'manifest.json':out/'manifest.json'}

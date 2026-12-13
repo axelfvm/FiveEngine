@@ -12,8 +12,12 @@ static FiveMat4 vp;
 static FiveVec3 eye;
 static FiveBundleFile file;
 static FiveBundleComponent component;
-static char manifest[4096],footer[350000];
-static FiveBundleToken tokens[64000];
+#ifndef DISTRICT_FOOTER
+#define DISTRICT_FOOTER 350000
+#define DISTRICT_TOKENS 64000
+#endif
+static char manifest[4096],footer[DISTRICT_FOOTER];
+static FiveBundleToken tokens[DISTRICT_TOKENS];
 static FiveBundleCellIndex index_grid[91];
 static FiveBundleTriangle triangles[98];
 static FiveSurfaceVertex vertices[9216];
@@ -21,6 +25,7 @@ static uint16_t indices[9216];
 static uint32_t pixels[256*256];
 static uint64_t start,last;
 static unsigned misses,frames,slow,peak;
+static unsigned peak_surfaces,peak_textures,peak_slot,peak_staged,peak_payload;
 static FiveDrawWorker *worker;
 static FiveDrawList serial;
 static FiveBounds blockers[25];
@@ -174,23 +179,35 @@ static void effect_update(FiveVec3 focus){
     }
 }
 #include "district_extras.inc"
+static unsigned layer_mask,layer_calls,layer_triangles,layer_errors;
+#ifdef DISTRICT_LAYERS
+#include "district_layers.inc"
+#endif
 static int load(void *user){
     FiveBundle catalog;
     FiveLighting sun={{.55f,1,.32f},{.56f,.58f,.62f},{.65f,.60f,.54f}};
     five_world_init(&world);
     FILE *settings=fopen("ux0:data/fiveengine/route.txt","rb");
     if(settings){
-        int ok=fscanf(settings,"%u %u %u %u %u %u %u %u %u %u %u",&stress,&parallel,&target_calls,&variants,&images,&grouped,&tile_size,&district_effect,&budget,&extras,&speed)>=2;fclose(settings);
+        int ok=fscanf(settings,"%u %u %u %u %u %u %u %u %u %u %u %u",&stress,&parallel,&target_calls,&variants,&images,&grouped,&tile_size,&district_effect,&budget,&extras,&speed,&layer_mask)>=2;fclose(settings);
         if(!ok||(stress&&stress!=100&&stress!=250&&stress!=500))return 0;
     }
+#ifdef DISTRICT_EXTERNAL
+    if(stress||target_calls||extras||variants)return 0;
+#endif
     if(target_calls&&(stress!=250||target_calls<50||target_calls>1000))return 0;
     if(budget<250000||budget>2000000||budget%250000||extras>3||(speed!=50&&speed!=100))return 0;
     if(!make_palette()||(stress&&!build_panels())||!effect_load()||!extra_load())return 0;
     if(parallel&&!(worker=five_draw_worker_create()))return 0;
     if(!five_stream_start(6*1024*1024))return 0;
-    if(!five_bundle_load(&catalog,manifest,sizeof manifest,"DEMO1",FIVE_BUNDLE_INSPECT,tokens,64000)||
+    if(!five_bundle_load(&catalog,manifest,sizeof manifest,"DEMO1",FIVE_BUNDLE_INSPECT,tokens,DISTRICT_TOKENS)||
        !five_bundle_file(&catalog,"city","component",&file)||
-       !five_bundle_index_load(&file,footer,sizeof footer,tokens,64000,&component))return 0;
+       !five_bundle_index_load(&file,footer,sizeof footer,tokens,DISTRICT_TOKENS,&component))return 0;
+#ifdef DISTRICT_LAYERS
+    if(!layers_load())return 0;
+#else
+    if(layer_mask)return 0;
+#endif
     FiveBundleGrid grid={.columns=13,.rows=7,.size=400,.near_distance=175,.mid_distance=625,
         .far_distance=1000,.hysteresis=35,.work={vertices,indices,9216,pixels,256*256},
         .triangles=triangles,.triangles_per_slot=2,.triangle_capacity=98,.texture_budget=524288,
@@ -212,22 +229,51 @@ static void update(void *user,const FiveInput *input,float dt){
     float duration=2000.f/speed,travel=fminf(duration,fmaxf(0,t-7));
     FiveVec3 focus={1400+travel*speed,0,1400};
     eye=(FiveVec3){focus.x-190,205,focus.z+168};
+    float velocity=travel>0&&travel<duration?speed:0;
+    FiveVec3 aim={focus.x+90,30,focus.z-70};
+#ifdef DISTRICT_DYNAMIC
+    velocity=route(t,&focus);
+    aim=target;
+#endif
     if(district_effect)effect_update(focus);
     if(extras)extra_update(t);
     if(stress)place_panels(focus.x);
     five_bundle_stream_camera(&stream,eye,1.04f,544);
     five_bundle_stream_update(&stream,focus);
-    five_bundle_stream_predict(&stream,focus,(FiveVec3){travel>0&&travel<duration?speed:0,0,0},12);
-    unsigned lod[3]={0},waiting=0;
+    five_bundle_stream_predict(&stream,focus,(FiveVec3){velocity,0,0},12);
+    unsigned lod[3]={0},waiting=0,resident=0,largest=0,active_textures=0;
+    unsigned payload=0;
+    for(unsigned i=0;i<FIVE_BUNDLE_TEXTURES;i++)if(stream.textures[i].refs){
+        active_textures++;
+        payload+=stream.textures[i].bytes;
+    }
     for(unsigned i=0;i<49;i++){
         FiveBundleSlot *p=stream.slots+i;
+        resident+=p->count;
+        if(p->count>largest)largest=p->count;
         if(p->count)lod[p->tier]++;
         if(p->live&&(!p->initialized||!p->count||p->tier!=p->target))waiting++;
     }
+    if(peak_surfaces<resident)peak_surfaces=resident;
+    if(peak_staged<resident+stream.built)peak_staged=resident+stream.built;
+    if(peak_textures<active_textures)peak_textures=active_textures;
+    if(peak_payload<payload)peak_payload=payload;
+    if(peak_slot<largest)peak_slot=largest;
     if(!start&&!waiting&&stream.loads)start=now;
     float h;unsigned face,material;
-    if(start&&(!five_bundle_stream_support(&stream,focus.x,focus.z,2,&h,&face,&material)||h!=0))misses++;
-    FiveMat4 view=five_look_at(eye,(FiveVec3){focus.x+90,30,focus.z-70},(FiveVec3){0,1,0});
+    int supported=five_bundle_stream_support(&stream,focus.x,focus.z,2,&h,&face,&material)&&h==0;
+#ifdef DISTRICT_DYNAMIC
+    placements_update();
+    if(jumped){
+        unsigned elapsed=(unsigned)(now-jumped);
+        if(!supported){tele_frames++;if(elapsed>tele_us)tele_us=elapsed;}
+        if(!waiting&&supported){if(elapsed>settle_us)settle_us=elapsed;jumped=0;}
+    }
+    if(start&&!supported&&stage!=7)misses++;
+#else
+    if(start&&!supported)misses++;
+#endif
+    FiveMat4 view=five_look_at(eye,aim,(FiveVec3){0,1,0});
     vp=five_multiply(five_perspective(1.04f,960.f/544.f,2,1200),view);
     uint64_t prepare_time=sceKernelGetProcessTimeWide();
     if(worker){
@@ -245,11 +291,18 @@ static void update(void *user,const FiveInput *input,float dt){
                 "\"requests\":%u,\"ahead\":%u,\"hits\":%u,\"uploads\":%u,\"texture_bytes\":%u,"
                 "\"misses\":%u,\"fps\":%.2f,\"frames\":%u,\"over33\":%u,\"peak_us\":%u,"
                 "\"stress\":%u,\"parallel\":%u,\"culled\":%u,\"panels\":%u,\"worker_errors\":%u,"
-                "\"bc\":%u,\"prep_us\":%u,\"join_us\":%u,\"target\":%u,\"checked\":%u,\"bad\":%u,\"variants\":%u,\"images\":%u,\"grouped\":%u,\"changes\":%u,\"tile_size\":%u,\"effect\":%u,\"detail\":%u,\"budget\":%u,\"extras\":%u,\"speed\":%u}\n",
+                "\"bc\":%u,\"prep_us\":%u,\"join_us\":%u,\"target\":%u,\"checked\":%u,\"bad\":%u,\"variants\":%u,\"images\":%u,\"grouped\":%u,\"changes\":%u,\"tile_size\":%u,\"effect\":%u,\"detail\":%u,\"budget\":%u,\"extras\":%u,\"speed\":%u,\"resident\":%u,\"largest\":%u,\"active_textures\":%u,\"skipped\":%u,\"peak_resident\":%u,\"peak_staged\":%u,\"peak_textures\":%u,\"peak_slot\":%u,\"peak_payload\":%u,\"mask\":%u,\"layer_calls\":%u,\"layer_triangles\":%u,\"layer_errors\":%u",
                 stats->frames,t,focus.x,lod[0],lod[1],lod[2],waiting,stream.errors,stream.loads,stream.swaps,
                 stream.evictions,stream.requests,stream.prefetch_requests,stream.texture_hits,stream.texture_uploads,
                 stream.texture_bytes,misses,stats->fps,frames,slow,peak,stress,parallel,hidden,panels_drawn,
-                worker_errors,stream.compressed_uploads,window_us,wait_us,target_calls,checked_frames,bad_frames,variants,images,grouped,changes,tile_size,district_effect,district_detail!=0,budget,extras,speed);
+                worker_errors,stream.compressed_uploads,window_us,wait_us,target_calls,checked_frames,bad_frames,variants,images,grouped,changes,tile_size,district_effect,district_detail!=0,budget,extras,speed,resident,largest,active_textures,stream.skipped,
+                peak_surfaces,peak_staged,peak_textures,peak_slot,peak_payload,layer_mask,layer_calls,layer_triangles,layer_errors);
+#ifdef DISTRICT_DYNAMIC
+            fprintf(f,",\"stage\":%u,\"velocity\":%.4f,\"reads\":%u,\"drops\":%u,\"active\":%u,\"poses\":%u,\"skin_total\":%u,\"jump_frames\":%u,\"jump_us\":%u,\"settle_us\":%u,\"jumps\":%u,\"drawn\":[%u,%u,%u,%u,%u]",
+                stage,velocity,reads,drops,active,poses,skin_total,tele_frames,tele_us,settle_us,jumps,
+                drawn[0],drawn[1],drawn[2],drawn[3],drawn[4]);
+#endif
+            fputs("}\n",f);
             fclose(f);
         }
         slow=frames=peak=window_us=wait_us=0;
@@ -315,8 +368,14 @@ static void draw(void *user){
         checked_frames++;
         if(!fixed_load(list))bad_frames++;
     }else five_draw_submit(list);
+#ifdef DISTRICT_LAYERS
+    layers_draw();
+#endif
 }
 static void unload(void *user){
+#ifdef DISTRICT_LAYERS
+    layers_unload();
+#endif
     extra_unload();
     if(district_effect)five_shadow_scene(NULL,NULL);
     if(district_detail)five_texture_destroy(district_detail);

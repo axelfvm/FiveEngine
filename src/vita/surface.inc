@@ -40,10 +40,22 @@ static void program_close(SurfaceProgram *s){
  if(s->vertex)sceGxmShaderPatcherReleaseVertexProgram(p,s->vertex);
  while(s->registered)sceGxmShaderPatcherUnregisterProgram(p,s->ids[--s->registered]);memset(s,0,sizeof *s);
 }
+static SceGxmFragmentProgram *opaque_programs[2];
+static SceGxmShaderPatcherId opaque_ids[2];
+static unsigned opaque_registered;
+static void opaque_close(void){
+ SceGxmShaderPatcher *p=vita2d_get_shader_patcher();
+ while(opaque_registered){
+  unsigned i=--opaque_registered;
+  if(opaque_programs[i])sceGxmShaderPatcherReleaseFragmentProgram(p,opaque_programs[i]);
+  opaque_programs[i]=NULL;
+  sceGxmShaderPatcherUnregisterProgram(p,opaque_ids[i]);
+ }
+}
 static void surface_shutdown(void){
  frame_buffers_wait_idle();
  if(compact_program)sceGxmShaderPatcherReleaseVertexProgram(vita2d_get_shader_patcher(),compact_program);
- compact_program=NULL;program_close(programs);program_close(programs+1);
+ opaque_close();compact_program=NULL;program_close(programs);program_close(programs+1);
  if(surface_white){vita2d_free_texture(surface_white);surface_white=NULL;}
  local_count=0;memset(fog_value,0,sizeof fog_value);feature_stats=(FiveRenderFeaturesStats){0};
 }
@@ -73,6 +85,20 @@ static int surface_open(unsigned skin){
  if(sceGxmShaderPatcherCreateFragmentProgram(p,s->ids[2],SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,NULL,vp,&s->shadow)<0)goto fail;
  if(!surface_white){surface_white=vita2d_create_empty_texture(8,8);if(!surface_white)goto fail;memset(vita2d_texture_get_datap(surface_white),255,256);}return 1;
 fail:program_close(s);feature_stats.errors++;return 0;
+}
+int five_opaque_prepare(void){
+ if(!initialized||drawing||!surface_open(0))return 0;
+ if(opaque_registered==2)return 1;
+ const void *sources[]={opaque_fast_f,opaque_lambert_f};
+ SceGxmShaderPatcher *p=vita2d_get_shader_patcher();
+ for(unsigned i=0;i<2;i++){
+  if(sceGxmShaderPatcherRegisterProgram(p,sources[i],opaque_ids+i)<0)goto fail;
+  opaque_registered++;
+  if(sceGxmShaderPatcherCreateFragmentProgram(p,opaque_ids[i],SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+     SCE_GXM_MULTISAMPLE_NONE,NULL,(const void*)surface_v,opaque_programs+i)<0)goto fail;
+ }
+ return 1;
+fail:opaque_close();feature_error();return 0;
 }
 FiveTexture five_texture_bc(unsigned w,unsigned h,unsigned dxt,const void *blocks,unsigned bytes){
  if(!initialized||drawing||!blocks||w<4||h<4||w>2048||h>2048||(w&(w-1))||(h&(h-1))||
@@ -271,7 +297,7 @@ done:
  free(v);free(ix);
  return result;
 }
-static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *vp,const FiveBone *pose,unsigned bones,float seconds,int depth,unsigned first,unsigned triangles){
+static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *vp,const FiveBone *pose,unsigned bones,float seconds,int depth,unsigned first,unsigned triangles,unsigned style){
  unsigned i=slot(mesh),mi=slot(material);
  if(!drawing||!model||!vp||i==RESOURCE_CAPACITY||!meshes[i].vertices||!meshes[i].kind||meshes[i].generation!=(mesh>>8)||mi==RESOURCE_CAPACITY||!materials[mi].live||materials[mi].generation!=(material>>8)){feature_error();return;}
  for(unsigned k=0;k<16;k++)if(!isfinite(model->m[k])||!isfinite(vp->m[k])){feature_error();return;}
@@ -282,6 +308,7 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
 
  SurfaceProgram *s=programs+skin;if(!s->vertex){feature_error();return;}
  Material *mat=materials+mi;unsigned variant=(mat->value.transparent?1:0)|(hdr_scene_active()?2:0);SceGxmContext *ctx=vita2d_get_context();
+ if(style&&(style>2||!opaque_programs[style-1]||variant||depth||skin||m->kind==3||mat->value.alpha_cutoff>0)){feature_error();return;}
  const SceGxmProgram *v=(const void*)(skin?skin_v:surface_v),*f=(const void*)(depth?shadow_f:surface_f);
  void **cached=&fragment_cache[mi][skin][m->kind==3];
  int reuse_model=(m->kind==1||m->kind==4)&&last_transform.buffer&&
@@ -332,7 +359,7 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
   rc|=sceGxmSetFragmentTexture(ctx,1,shadow_valid?&shadow_target->gxm_tex:&surface_white->gxm_tex);
  }
  vita2d_texture *texture=mat->value.texture?textures[slot(mat->value.texture)].texture:surface_white;
- sceGxmSetVertexProgram(ctx,m->kind==4?compact_program:s->vertex);sceGxmSetFragmentProgram(ctx,depth?s->shadow:s->fragments[variant]);
+ sceGxmSetVertexProgram(ctx,m->kind==4?compact_program:s->vertex);sceGxmSetFragmentProgram(ctx,style?opaque_programs[style-1]:depth?s->shadow:s->fragments[variant]);
  rc|=sceGxmSetFragmentTexture(ctx,0,&texture->gxm_tex);rc|=sceGxmSetVertexStream(ctx,0,m->vertices);
  sceGxmSetCullMode(ctx,mat->value.double_sided?SCE_GXM_CULL_NONE:SCE_GXM_CULL_CW);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
  SceGxmDepthWriteMode write=mat->value.transparent&&!depth?SCE_GXM_DEPTH_WRITE_DISABLED:SCE_GXM_DEPTH_WRITE_ENABLED;
@@ -344,13 +371,17 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
 }
 static void surface_submit(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *model,const FiveMat4 *vp,
                            const FiveBone *pose,unsigned bones,float seconds,int depth){
- surface_submit_range(mesh,mat,model,vp,pose,bones,seconds,depth,0,0);
+ surface_submit_range(mesh,mat,model,vp,pose,bones,seconds,depth,0,0,0);
 }
 void five_surface_draw_range(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *model,
                              const FiveMat4 *vp,unsigned first,unsigned triangles){
  unsigned i=slot(mesh);
  if(!triangles||i==RESOURCE_CAPACITY||(meshes[i].kind!=1&&meshes[i].kind!=4)){feature_error();return;}
- surface_submit_range(mesh,mat,model,vp,NULL,0,0,0,first,triangles);
+ surface_submit_range(mesh,mat,model,vp,NULL,0,0,0,first,triangles,0);
+}
+void five_opaque_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *vp,FiveOpaqueStyle style){
+ if(style!=FIVE_FAST&&style!=FIVE_LAMBERT){feature_error();return;}
+ surface_submit_range(mesh,material,model,vp,NULL,0,0,0,0,0,style);
 }
 void five_surface_draw(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *model,const FiveMat4 *vp){surface_submit(mesh,mat,model,vp,NULL,0,0,0);}
 void five_skin_mesh_draw(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *model,const FiveMat4 *vp,const FiveBone *pose,unsigned bones){
