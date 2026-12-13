@@ -32,7 +32,11 @@ roda a lógica, o envio de desenhos e um terço do culling. O sistema de tarefas
 (`five_jobs.h`) mantém dois workers fixos nos núcleos 1 e 2; o draw worker
 envia a eles os outros dois terços do culling.
 Streaming, áudio e telemetria ficam restritos aos núcleos 1 e 2, longe do
-núcleo 0. A telemetria mostra `cores_main`, `cores_jobs`, `cores_stream` e
+núcleo 0. Ao iniciar, `five_run` fixa a thread que apresenta os quadros no
+núcleo 0: medições no Vita físico mostraram que, sem isso, ela rodava nos
+núcleos 1 e 2, disputando tempo com os workers enquanto o núcleo 0 ficava
+ocioso. O campo `main_pinned` da telemetria vale 1 quando a fixação foi
+aceita pelo sistema. A telemetria mostra `cores_main`, `cores_jobs`, `cores_stream` e
 `cores_audio`: máscaras de bits dos núcleos em que cada thread rodou desde a
 amostra anterior (bit 0 = núcleo 0). O Vita3K não reproduz núcleos reais.
 

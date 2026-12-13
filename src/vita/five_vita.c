@@ -109,8 +109,16 @@ static uint32_t buttons(unsigned raw){
     const unsigned native[]={SCE_CTRL_UP,SCE_CTRL_DOWN,SCE_CTRL_LEFT,SCE_CTRL_RIGHT,SCE_CTRL_CROSS,SCE_CTRL_CIRCLE,SCE_CTRL_SQUARE,SCE_CTRL_TRIANGLE,SCE_CTRL_LTRIGGER,SCE_CTRL_RTRIGGER,SCE_CTRL_START,SCE_CTRL_SELECT};
     uint32_t mapped=0;for(unsigned i=0;i<12;i++)if(raw&native[i])mapped|=1u<<i;return mapped;
 }
+/* Declared by the system stubs but missing from the SDK headers. */
+int sceKernelChangeThreadCpuAffinityMask(SceUID thid,int mask);
+/* The presenting thread is pinned to user core 0 so it does not share cores
+ * 1 and 2 with the job workers; measured on hardware it otherwise floated
+ * on cores 1 and 2. 1 when pinned, 0 when the system refused. */
+static int main_pinned;
+int five_runtime_main_pinned(void){return main_pinned;}
 int five_run(const FiveConfig *settings,const FiveApplication *app){
     if(initialized||!settings||!app||!app->draw||!settings->data_root||(settings->fps&&settings->fps!=30&&settings->fps!=60)||!isfinite(settings->deadzone)||settings->deadzone<0||settings->deadzone>=1)return 1;
+    main_pinned=sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_0)>=0;
     config=*settings;stats=(FiveStats){0};if(vita2d_init_advanced(2*1024*1024)<0)return 2;
     initialized=running=1;vita2d_set_vblank_wait(config.fps!=0);vita2d_set_clear_color(config.clear_color);sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     int loaded=!app->load||app->load(app->user),result=loaded?0:3;

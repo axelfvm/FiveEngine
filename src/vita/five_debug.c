@@ -42,8 +42,8 @@ void five_debug_publish(const FiveStats *frame){
     /* Free memory per type: shows whether the expanded budget is active. */
     SceKernelFreeMemorySizeInfo mem={.size=sizeof mem};
     if(sceKernelGetFreeMemorySize(&mem)<0)mem=(SceKernelFreeMemorySizeInfo){0};
-    extra=snprintf(json+n-1,sizeof(json)-n+1,",\"free_user\":%d,\"free_cdram\":%d,\"free_phycont\":%d,\"cores_main\":%u,\"cores_jobs\":%u,\"cores_stream\":%u,\"cores_audio\":%u}",
-        mem.size_user,mem.size_cdram,mem.size_phycont,five_cores_take(FIVE_CORE_MAIN),five_cores_take(FIVE_CORE_JOBS),five_cores_take(FIVE_CORE_STREAM),five_cores_take(FIVE_CORE_AUDIO));
+    extra=snprintf(json+n-1,sizeof(json)-n+1,",\"free_user\":%d,\"free_cdram\":%d,\"free_phycont\":%d,\"cores_main\":%u,\"cores_jobs\":%u,\"cores_stream\":%u,\"cores_audio\":%u,\"main_pinned\":%d}",
+        mem.size_user,mem.size_cdram,mem.size_phycont,five_cores_take(FIVE_CORE_MAIN),five_cores_take(FIVE_CORE_JOBS),five_cores_take(FIVE_CORE_STREAM),five_cores_take(FIVE_CORE_AUDIO),five_runtime_main_pinned());
     if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     FiveTerrainStats terrain=five_terrain_stats();
     if(terrain.queries||terrain.coarse||terrain.errors||terrain.gaps){
