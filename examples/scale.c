@@ -7,6 +7,7 @@
 #include "five_systems.h"
 #include <psp2/kernel/processmgr.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/sysmem.h>
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -83,10 +84,21 @@ static void record(void){
         errors+five_stats()->resource_errors);
     fclose(f);
 }
+/* Load progress goes to scale.jsonl first, so a failed start on hardware is
+ * visible: "boot" means this build ran, "failed" names the step. */
+static void event(const char *name,unsigned step){
+    FILE *f=fopen("ux0:data/fiveengine/scale.jsonl","ab");if(!f)return;
+    SceKernelFreeMemorySizeInfo mem={.size=sizeof mem};if(sceKernelGetFreeMemorySize(&mem)<0)mem=(SceKernelFreeMemorySizeInfo){0};
+    fprintf(f,"{\"event\":\"%s\",\"step\":%u,\"free_user\":%d,\"free_cdram\":%d,\"free_phycont\":%d}\n",name,step,mem.size_user,mem.size_cdram,mem.size_phycont);
+    fclose(f);
+}
 static int load(void *user){
     (void)user;
+    sceIoMkdir("ux0:data/fiveengine",0777);
+    FILE *f=fopen("ux0:data/fiveengine/scale.jsonl","wb");if(f)fclose(f);
+    event("boot",0);
     FiveLighting sun={{.55f,1,.32f},{.56f,.58f,.62f},{.65f,.60f,.54f}};
-    for(unsigned i=0;i<MESHES;i++)if(!box(i))return 0;
+    for(unsigned i=0;i<MESHES;i++)if(!box(i)){event("failed",1);return 0;}
     for(unsigned i=0;i<MATERIALS;i++){
         uint32_t c=FIVE_RGBA(60+i*24,200-i*18,90+(i*53)%140,255),d=FIVE_RGBA(30,30,30,255);
         uint32_t px[16];for(unsigned j=0;j<16;j++)px[j]=((j&1)^((j>>2)&1))?c:d;
@@ -94,12 +106,14 @@ static int load(void *user){
         int glass=i==MATERIALS-1;
         materials[i]=five_material_create(&(FiveMaterialDesc){.texture=textures[i],
             .tint={1,1,1,glass?.45f:1},.transparent=glass,.double_sided=1});
-        if(!textures[i]||!materials[i])return 0;
+        if(!textures[i]||!materials[i]){event("failed",2);return 0;}
     }
-    sceIoMkdir("ux0:data/fiveengine",0777);
-    FILE *f=fopen("ux0:data/fiveengine/scale.jsonl","wb");if(f)fclose(f);
-    worker=five_draw_worker_create();
-    return worker&&five_lighting_set(&sun)&&populate()&&five_debug_start(31338,"ux0:data/fiveengine");
+    if(!(worker=five_draw_worker_create())){event("failed",3);return 0;}
+    if(!five_lighting_set(&sun)){event("failed",4);return 0;}
+    if(!populate()){event("failed",5);return 0;}
+    if(!five_debug_start(31338,"ux0:data/fiveengine")){event("failed",6);return 0;}
+    event("ready",7);
+    return 1;
 }
 static void update(void *user,const FiveInput *in,float dt){
     (void)user;(void)dt;

@@ -9,7 +9,7 @@ def main():
     parser.add_argument('--exe',type=Path,required=True)
     parser.add_argument('--firmware',type=Path,required=True,help='Existing Vita3K profile with installed vs0/os0 firmware')
     parser.add_argument('--project',action='store_true',help='Validate the file-driven scene example instead of render diagnostics')
-    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district','scale'])
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district','scale','origin'])
     parser.add_argument('--present',choices=['default','immediate'])
     parser.add_argument('--stress',type=int,choices=[0,100,250,500],default=0)
     parser.add_argument('--calls',type=int,choices=[50,100,200,500,1000])
@@ -37,6 +37,7 @@ def main():
     draws,tris,hits,duration=totals(args.case) if args.case else (args.calls,250000,200-mats,20)
     if dynamic:duration=155
     if args.benchmark=='scale':duration=92
+    if args.benchmark=='origin':duration=85
     if effect and args.tile_size!=256:parser.error('Effects require --tile-size 256')
     if args.tile_size and ((mats,tex)!=(24,24) or args.grouped):
         parser.error('Resolution sweep requires --palette 24 24 without grouping')
@@ -167,6 +168,14 @@ def main():
                             emulator_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),immediate=immediate,samples=list(samples.values()),
                             build=json.loads((OUT/'build-report.json').read_text()))
                 if args.present=='immediate' and mode!='Immediate':raise RuntimeError('Immediate mode unavailable')
+                if args.benchmark=='origin':
+                    rows=(pref/'ux0/data/fiveengine/origin.jsonl').read_text().splitlines()
+                    report['origin']=[json.loads(line) for line in rows]
+                    (OUT/f'benchmark-{label}.json').write_text(json.dumps(report,indent=2))
+                    from origin_report import validate,summarize
+                    validate(report['origin'],report['samples'])
+                    summarize(report)
+                    return
                 if args.benchmark=='scale':
                     rows=(pref/'ux0/data/fiveengine/scale.jsonl').read_text().splitlines()
                     report['scale']=[json.loads(line) for line in rows]

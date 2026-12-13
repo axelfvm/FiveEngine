@@ -187,6 +187,22 @@ de células continuam em coordenadas absolutas: o controlador guarda o
 deslocamento e o aplica a novas instâncias. Dados de página (colisão do bundle
 e da cidade, alturas do terreno) são relativos à página e não mudam.
 
+O exemplo `examples/origin.c` percorre 7 km da cidade procedural em x de 18
+a 25 km, com limite e passo de 1024 m. A cada rebase ele confere que nenhum
+objeto muda de posição absoluta, que uma nova atualização na mesma posição
+absoluta não descarrega páginas nem muda o nível alvo de nenhum slot, e que
+ponte, túnel e parede seguem corretos; a posição absoluta do personagem é
+comparada à rota em todo quadro. No Vita3K: 6 rebases, deslocamento absoluto
+de 0 mm, erro de rota de 0,06 mm e coordenadas locais sempre abaixo de 1024 m.
+
+```powershell
+python -B tools/build.py --benchmark origin
+python -B tools/smoke_vita3k.py --benchmark origin --exe $exe --firmware $firmware
+```
+
+O smoke valida `ux0:data/fiveengine/origin.jsonl` e grava
+`build/benchmark-origin-summary.md`.
+
 ## Cena, culling e LOD
 
 `FiveWorld` armazena `FIVE_WORLD_CAPACITY` objetos: 1024 por padrão,

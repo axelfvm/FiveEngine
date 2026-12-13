@@ -41,7 +41,7 @@ def effects_program():
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',type=Path,help='Authored JSON project with an application entry')
-    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district','scale'],nargs='?',const='indexed')
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district','scale','origin'],nargs='?',const='indexed')
     parser.add_argument('--demo-stdin',action='store_true',help='Read a framed DEMO1 district from stdin')
     parser.add_argument('--effects',action='store_true')
     parser.add_argument('--standard-memory',action='store_true',help='Do not request the expanded application memory budget')
@@ -70,6 +70,11 @@ def main():
             package_assets=receive(OUT,sys.stdin.buffer)
         else:
             package_assets=generate(OUT)
+    elif args.benchmark=='origin':
+        from city_fixture import generate
+        entry=ROOT/'examples/origin.c'
+        title='FiveEngine Origin'
+        package_assets={'city.bin':generate(OUT/'city.bin')}
     elif args.benchmark=='city':
         from city_fixture import generate
         entry=ROOT/'examples/city.c'
