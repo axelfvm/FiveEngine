@@ -108,15 +108,17 @@ python -B tools/import_obj.py mesh.obj data/models/mesh.f5m
 ```
 
 Normal builds verify every cached GXP against shader-source and program hashes.
-They do not require a shader compiler. Regeneration is explicit:
+They do not require a shader compiler. Regeneration is explicit and uses
+`tools/cg/psp2cgc.exe` by default; `FIVE_CG_COMPILER` overrides the path:
 
 ```powershell
-$env:FIVE_CG_COMPILER = 'path/to/compatible/psp2cgc.exe'
 python -B tools/build_shaders.py
 python -B tools/build_shaders.py --check
 ```
 
-The compiler is external and not distributed. The available open-shacccg build
+The repository keeps the proprietary compiler binary at the owner's request.
+It is not covered by the MIT license; review its terms before any public push
+(see THIRD_PARTY.md). The available open-shacccg build
 does not yet compile the full HDR shader set; selecting it does not guarantee
 successful regeneration. Cached programs allow ordinary builds without it.
 

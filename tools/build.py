@@ -31,7 +31,9 @@ def effects_program():
     cg=folder/'district_f.cg'
     cg.write_text(source.replace('c.rgb*controls.y','c.rgb*max(controls.y,0)'))
     program=folder/'district_f.gxp'
-    subprocess.run([os.environ['FIVE_CG_COMPILER'],'-profile','sce_fp_psp2','-bestprecision','-o',str(program),str(cg)],check=True)
+    from build_shaders import CG_COMPILER
+    if not CG_COMPILER or not CG_COMPILER.is_file():raise FileNotFoundError('Place psp2cgc.exe in tools/cg or set FIVE_CG_COMPILER')
+    subprocess.run([str(CG_COMPILER),'-profile','sce_fp_psp2','-bestprecision','-o',str(program),str(cg)],check=True)
     raw=program.read_bytes()
     assert raw.startswith(b'GXP\0')
     (folder/'district_f.h').write_text('static const unsigned char district_f[] __attribute__((aligned(16)))={'+','.join(map(str,raw))+'};\n')

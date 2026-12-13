@@ -233,8 +233,9 @@ de arena protegida. Não é um contador de imagens exibidas fisicamente.
 
 O exemplo procedural `examples/scale.c` mede o mesmo giro de câmera com 256,
 512 e 1000 objetos, cada um nos modos `FIVE_ORDER_DISTANCE` e
-`FIVE_ORDER_STATE`, com malhas individuais e instanciadas, sempre com o draw
-worker: 12 fases de 5 s,
+`FIVE_ORDER_STATE`, com malhas individuais, instâncias agrupadas e um draw
+instanciado por objeto (estresse do caminho de skinning), sempre com o draw
+worker: 18 fases de 5 s,
 com 0,5 s de aquecimento. Cerca de um quarto dos objetos fica visível e 10%
 são transparentes. Não usa conteúdo externo.
 
@@ -245,7 +246,7 @@ python -B tools/clean_validation.py
 ```
 
 O app grava uma linha por fase em `ux0:data/fiveengine/scale.jsonl`. O smoke
-valida as 12 fases, a ausência de erros e o mesmo conjunto visível entre modos,
+valida as 18 fases, a ausência de erros e o mesmo conjunto visível entre modos,
 e grava `build/benchmark-scale-immediate.json` e
 `build/benchmark-scale-summary.md`. Colunas: preparo na thread principal
 (`prep_us`; com worker, só o início do job), espera pelo worker (`wait_us`),

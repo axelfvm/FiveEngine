@@ -7,10 +7,13 @@
   distribution licenses.
 - Unicorn, PyYAML and Pillow: optional host test dependencies, not embedded in the VPK.
 - Vita3K: external emulator. Firmware must be supplied by the user.
-- Shader compiler: optional external tool supplied by the developer, not
-  vendored. Normal builds use hash-verified cached GXP programs. Compatible
-  Cg compiler availability/terms and generated shader redistribution still
-  require review before publication. The available open-shacccg build cannot
+- Shader compiler: tools/cg/psp2cgc.exe (SHA-256 64abd485...3dcc5) is the
+  proprietary PS Vita Cg compiler, kept in this repository at the owner's
+  request so shaders can be regenerated without external setup. It is not
+  covered by the FiveEngine MIT license and no redistribution right is granted
+  by this repository; its terms must be reviewed before any public push or
+  release. Normal builds do not need it: they use hash-verified cached GXP
+  programs. FIVE_CG_COMPILER overrides the path. The open-shacccg build cannot
   regenerate every HDR shader currently used.
 
 The FiveEngine project's own code and documentation are licensed under MIT;

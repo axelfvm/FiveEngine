@@ -84,8 +84,9 @@ replicas of a rigid surface; `five_instanced_draw` renders up to that many
 instances in one draw, each placed by an affine `FiveBone`. It reuses the GPU
 skinning program. `five_draw_submit` batches visible opaque objects sharing an
 instanced mesh and material across the list; transparent ones only merge with
-consecutive neighbours. Each skinning-path draw reserves about 3.3 KiB of the
-256 KiB per-frame uniform arena (about 78 draws). Shadows draw instances one by
+consecutive neighbours. The skinning palette uses its own uniform buffer sized
+to the bones in the draw (48 bytes each) plus about 300 bytes of matrices, from
+the shared 256 KiB per-frame arena. Shadows draw instances one by
 one. Normals are exact for rotations and uniform scale.
 
 ## GPU skinning

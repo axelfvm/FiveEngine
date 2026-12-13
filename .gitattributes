@@ -3,3 +3,5 @@
 *.cg text eol=lf
 src/vita/shaders.h text eol=lf
 src/vita/shaders.json text eol=lf
+# Vendored proprietary shader compiler.
+tools/cg/*.exe binary

@@ -146,16 +146,17 @@ enquanto o sandbox ainda estiver usando esses arquivos.
 Builds comuns usam programas GXP já gerados e verificam seus hashes contra
 os fontes Cg. Não exigem um compilador de shaders instalado.
 
-Ao alterar um shader, gere novamente os programas com ferramenta externa
-compatível e depois valide os hashes:
+Ao alterar um shader, gere novamente os programas e valide os hashes. O
+compilador fica em `tools/cg/psp2cgc.exe`; `FIVE_CG_COMPILER` substitui o
+caminho:
 
 ```powershell
-$env:FIVE_CG_COMPILER = 'C:/caminho/psp2cgc.exe'
 python -B tools/build_shaders.py
 python -B tools/build_shaders.py --check
 ```
 
-O compilador não é distribuído no repositório. A alternativa open-shacccg
+O compilador é proprietário e não é coberto pela licença MIT; revise seus
+termos antes de publicar o repositório (veja THIRD_PARTY.md). A alternativa open-shacccg
 disponível no ambiente de desenvolvimento não compila todo o conjunto HDR.
 Mudar apenas o arquivo Cg sem regenerar os programas faz a verificação falhar.
 

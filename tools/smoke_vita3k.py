@@ -36,7 +36,7 @@ def main():
     budget,extras,speed=CASES.get(args.case,(250000,0,100))
     draws,tris,hits,duration=totals(args.case) if args.case else (args.calls,250000,200-mats,20)
     if dynamic:duration=155
-    if args.benchmark=='scale':duration=62
+    if args.benchmark=='scale':duration=92
     if effect and args.tile_size!=256:parser.error('Effects require --tile-size 256')
     if args.tile_size and ((mats,tex)!=(24,24) or args.grouped):
         parser.error('Resolution sweep requires --palette 24 24 without grouping')

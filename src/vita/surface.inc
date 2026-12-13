@@ -322,7 +322,13 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  FiveMat4 normal,mvp=five_multiply(*vp,*model),light=five_multiply(shadow_matrix,*model);
  if(!surface_normal(model,&normal)){feature_error();return;}
  const FiveMat4 *matrix[]={&mvp,&normal,model,&light};for(unsigned p=0;p<4;p++)rc|=sceGxmSetUniformDataF(vu,s->matrices[p],0,16,matrix[p]->m);
- if(skin)rc|=sceGxmSetUniformDataF(vu,s->bones,0,bones*12,pose[0].m);
+ if(skin){
+  /* The palette lives in its own buffer sized to the bones actually used
+   * (48 bytes each) instead of the 3 KiB default-buffer array. */
+  void *palette=frame_uniforms_allocate(bones*48u);if(!palette){feature_error();return;}
+  rc|=sceGxmSetUniformDataF(palette,s->bones,0,bones*12,pose[0].m);
+  rc|=sceGxmSetVertexUniformBuffer(ctx,sceGxmProgramParameterGetContainerIndex(s->bones),palette);
+ }
  else {
   float wa[4][4]={{0}},wb[4][4]={{0}},water[]={seconds,m->kind==3,m->kind==3?m->water.wave_count:0,0};
   if(m->kind==3)for(unsigned j=0;j<m->water.wave_count;j++){FiveWave *w=m->water.waves+j;float inv=1/sqrtf(w->direction_x*w->direction_x+w->direction_z*w->direction_z);

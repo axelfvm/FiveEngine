@@ -1,13 +1,15 @@
-/* Procedural scale benchmark. Twelve fixed phases measure the same rotating
+/* Procedural scale benchmark. Eighteen fixed phases measure the same rotating
  * camera over 256, 512 and 1000 objects, with distance or state ordering and
- * individual or instanced meshes, always prepared by the draw worker. One JSON line per phase is appended to
+ * individual meshes, batched instancing, or one instanced draw per object
+ * (a skinning-path stress test), always prepared by the draw worker.
+ * One JSON line per phase is appended to
  * ux0:data/fiveengine/scale.jsonl. No external content is required. */
 #include "five_systems.h"
 #include <psp2/kernel/processmgr.h>
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
-enum {MESHES=4,MATERIALS=8,PHASES=12,PHASE_US=5000000,WARMUP_US=500000};
+enum {MESHES=4,MATERIALS=8,PHASES=18,PHASE_US=5000000,WARMUP_US=500000};
 static const unsigned counts[]={256,512,1000};
 static const FiveVec3 sizes[MESHES]={{1,1,1},{2,.5f,2},{.6f,3,.6f},{1.5f,1.5f,.4f}};
 static FiveWorld world;
@@ -23,9 +25,10 @@ static struct {
     uint64_t prep,wait,submit,frame;
     unsigned frames,peak,visible,material_changes,mesh_changes,draw_calls;
 } acc;
-static unsigned objects(void){return counts[phase/4];}
-static unsigned order(void){return (phase/2)%2;}
-static unsigned use_instances(void){return phase%2;}
+/* Mesh mode: 0 individual, 1 batched instances, 2 one instanced draw per object. */
+static unsigned objects(void){return counts[phase/6];}
+static unsigned order(void){return (phase/3)%2;}
+static unsigned use_instances(void){return phase%3;}
 static unsigned parallel(void){return 1;}
 static int box(unsigned k){
     static const float n[6][3]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
@@ -126,7 +129,13 @@ static void draw(void *user){
         const FiveObject *a=world.objects+list->order[i-1],*b=world.objects+list->order[i];
         materials_changed+=a->material!=b->material;meshes_changed+=a->mesh!=b->mesh;
     }
-    five_draw_submit(list);
+    if(use_instances()==2){
+        for(unsigned i=0;i<list->count;i++){
+            const FiveObject *o=world.objects+list->order[i];FiveBone b;
+            for(unsigned r=0;r<3;r++)for(unsigned c=0;c<4;c++)b.m[r*4+c]=o->transform.m[c*4+r];
+            five_instanced_draw(o->mesh,o->material,&list->vp,&b,1);
+        }
+    }else five_draw_submit(list);
     uint64_t done=sceKernelGetProcessTimeWide();
     if(!finished&&done>=phase_start+WARMUP_US){
         acc.wait+=ready-before;acc.submit+=done-ready;acc.visible+=list->count;

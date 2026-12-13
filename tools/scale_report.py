@@ -2,7 +2,7 @@
 import json
 from build import OUT
 
-PHASES=[(n,order,instanced) for n in (256,512,1000) for order in (0,1) for instanced in (0,1)]
+PHASES=[(n,order,instanced) for n in (256,512,1000) for order in (0,1) for instanced in (0,1,2)]
 
 def validate(rows):
     if [(r['objects'],r['order'],r['instanced']) for r in rows]!=PHASES:raise RuntimeError('Incomplete scale phases')
@@ -19,7 +19,7 @@ def summarize(report,path=None):
            '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for r in rows:
         fps=1e6/r['frame_us'] if r['frame_us'] else 0
-        lines.append(f"| {r['objects']} | {'state' if r['order'] else 'distance'} | {'instanced' if r['instanced'] else 'individual'} | "
+        lines.append(f"| {r['objects']} | {'state' if r['order'] else 'distance'} | {('individual','instanced','single')[r['instanced']]} | "
                      f"{r['prep_us']:.1f} | {r['wait_us']:.1f} | {r['submit_us']:.1f} | {r['frame_us']:.1f} | {fps:.0f} | "
                      f"{r['visible']:.1f} | {r['draw_calls']:.1f} | {r['material_changes']:.1f} |")
     text='\n'.join(lines)+'\n'

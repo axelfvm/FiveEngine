@@ -1,5 +1,5 @@
 void main(float3 position,float3 normal,float2 texcoord,float4 weights,float4 joints,
- uniform float4x4 wvp,uniform float4x4 model,uniform float4x4 world,uniform float4x4 lightWvp,uniform float4 bones[192],
+ uniform float4x4 wvp,uniform float4x4 model,uniform float4x4 world,uniform float4x4 lightWvp,uniform float4 bones[192]:BUFFER[0],
  float4 out clip:POSITION,float2 out uv:TEXCOORD0,float3 out n:TEXCOORD1,float3 out point:TEXCOORD2,float4 out shadow:TEXCOORD3){
  float3 p=0,v=0;
  for(int i=0;i<4;i++){

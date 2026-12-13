@@ -167,9 +167,11 @@ Fora do mundo, `five_instanced_draw` recebe as transforms como `FiveBone`
 (3x4 por linhas).
 
 Limites: cópias × vértices e cópias × índices até 65535; normais usam o 3x3 da
-instância, exatas para rotação e escala uniforme. Cada draw pelo caminho de
-skinning reserva cerca de 3,3 KiB de uniforms; a arena de 256 KiB por quadro
-comporta cerca de 78 desses draws, somados aos de personagens com skinning.
+instância, exatas para rotação e escala uniforme. A paleta de cada draw pelo
+caminho de skinning fica num buffer de uniforms próprio, do tamanho exato dos
+ossos usados (48 bytes cada), mais cerca de 300 bytes de matrizes. Um lote de
+64 instâncias usa cerca de 3,3 KiB; uma instância isolada, cerca de 350 bytes.
+A arena de 256 KiB por quadro é compartilhada com os demais draws.
 Sombras desenham cada instância separadamente, dentro de `max_casters`.
 
 No benchmark de escala no Vita3K, 1000 objetos (259 visíveis) passaram de

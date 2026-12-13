@@ -3,7 +3,9 @@ from pathlib import Path
 import hashlib,json,os,subprocess,re,sys
 ROOT=Path(__file__).resolve().parents[1]
 COMPILER=Path(os.environ.get('FIVE_SHADER_COMPILER',ROOT.parent/'Tools/source/open-shacc-host/build/openshacccg/openshacccg_compile.exe'))
-CG_COMPILER=Path(os.environ['FIVE_CG_COMPILER']) if os.environ.get('FIVE_CG_COMPILER') else None
+# Proprietary Cg compiler: FIVE_CG_COMPILER, else the local, Git-ignored tools/cg copy.
+LOCAL_CG=ROOT/'tools/cg/psp2cgc.exe'
+CG_COMPILER=Path(os.environ['FIVE_CG_COMPILER']) if os.environ.get('FIVE_CG_COMPILER') else (LOCAL_CG if LOCAL_CG.is_file() else None)
 def verify():
     manifest=json.loads((ROOT/'src/vita/shaders.json').read_text())
     header=(ROOT/'src/vita/shaders.h').read_text()
@@ -27,7 +29,7 @@ def main():
         name=path.stem;source=hashlib.sha256(path.read_bytes()).hexdigest();target=out/(name+'.gxp')
         old=previous.get(name,{})
         if not target.is_file() or old.get('source')!=source or old.get('compiler')!=digest:
-            if not selected.is_file():raise FileNotFoundError('Set FIVE_SHADER_COMPILER or FIVE_CG_COMPILER')
+            if not selected.is_file():raise FileNotFoundError('Place psp2cgc.exe in tools/cg or set FIVE_CG_COMPILER/FIVE_SHADER_COMPILER')
             command=[str(selected),'-profile','sce_vp_psp2' if name.endswith('_v') else 'sce_fp_psp2','-bestprecision','-o',str(target),str(path)] if CG_COMPILER else [str(selected),'--stage','vertex' if name.endswith('_v') else 'fragment',str(path),str(target)]
             result=subprocess.run(command,capture_output=True,text=True)
             if result.returncode:raise RuntimeError(name+': '+result.stdout+result.stderr)
