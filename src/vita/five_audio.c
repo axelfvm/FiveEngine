@@ -1,3 +1,5 @@
+#include "internal/cores.h"
+#include <psp2/kernel/cpu.h>
 #include "five_systems.h"
 #include "internal/platform.h"
 #include "internal/mixer.h"
@@ -20,6 +22,7 @@ static int enqueue(Command c){unsigned h=atomic_load_explicit(&head,memory_order
 static int audio_worker(SceSize length,void *arg){
     (void)length;(void)arg;int16_t output[2][AUDIO_FRAMES*2];unsigned page=0;
     while(!atomic_load_explicit(&quit,memory_order_acquire)){
+        five_cores_note(FIVE_CORE_AUDIO);
         unsigned t=atomic_load_explicit(&tail,memory_order_relaxed);
         while(t!=atomic_load_explicit(&head,memory_order_acquire)){
             Command c=commands[t];
@@ -37,7 +40,7 @@ int five_audio_start(void){
     if(thread>=0||!five_runtime_ready()||five_runtime_drawing())return 0;
     port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,AUDIO_FRAMES,48000,SCE_AUDIO_OUT_MODE_STEREO);if(port<0)return 0;
     memset(&mixer,0,sizeof mixer);atomic_store(&head,0);atomic_store(&tail,0);atomic_store(&quit,0);atomic_store(&ack,0);atomic_store(&blocks,0);atomic_store(&active,0);atomic_store(&dropped,0);atomic_store(&underruns,0);sequence=0;atomic_store(&alive,1);
-    thread=sceKernelCreateThread("FiveAudio",audio_worker,0x10000101,32768,0,0,NULL);
+    thread=sceKernelCreateThread("FiveAudio",audio_worker,0x10000101,32768,0,SCE_KERNEL_CPU_MASK_USER_1|SCE_KERNEL_CPU_MASK_USER_2,NULL);
     if(thread<0||sceKernelStartThread(thread,0,NULL)<0){if(thread>=0)sceKernelDeleteThread(thread);thread=-1;sceAudioOutReleasePort(port);port=-1;return 0;}return 1;
 }
 FiveSound five_sound_create(const int16_t *pcm,unsigned frames,unsigned channels){

@@ -1,3 +1,5 @@
+#include "internal/cores.h"
+#include <psp2/kernel/cpu.h>
 #include "five_systems.h"
 #include "internal/platform.h"
 #include "internal/content.h"
@@ -18,6 +20,7 @@ static int reader(SceSize length,void *arg){
     (void)length;(void)arg;
     for(;;){
         sceKernelWaitSema(wake,1,NULL);if(atomic_load_explicit(&quit,memory_order_acquire))break;
+        five_cores_note(FIVE_CORE_STREAM);
         for(unsigned i=0;i<BLOB_CAPACITY;i++){
             Blob *b=blobs+i;unsigned expected=FIVE_STREAM_QUEUED;
             if(!atomic_compare_exchange_strong_explicit(&b->state,&expected,FIVE_STREAM_READING,memory_order_acquire,memory_order_relaxed))continue;
@@ -37,7 +40,7 @@ int five_stream_start(unsigned bytes){
     for(unsigned i=0;i<BLOB_CAPACITY;i++){blobs[i].data=NULL;blobs[i].references=0;atomic_store(&blobs[i].state,FIVE_STREAM_INVALID);}
     budget=bytes;used=evictions=clock_id=0;atomic_store(&quit,0);atomic_store(&reads,0);atomic_store(&errors,0);
     wake=sceKernelCreateSema("FiveStreamWake",0,0,64,NULL);if(wake<0)return 0;
-    worker=sceKernelCreateThread("FiveStream",reader,0x10000101,32768,0,0,NULL);
+    worker=sceKernelCreateThread("FiveStream",reader,0x10000101,32768,0,SCE_KERNEL_CPU_MASK_USER_1|SCE_KERNEL_CPU_MASK_USER_2,NULL);
     if(worker<0||sceKernelStartThread(worker,0,NULL)<0){if(worker>=0)sceKernelDeleteThread(worker);sceKernelDeleteSema(wake);worker=wake=-1;return 0;}
     return 1;
 }

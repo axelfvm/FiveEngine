@@ -1,3 +1,5 @@
+#include "internal/cores.h"
+#include <psp2/kernel/cpu.h>
 #include "five_systems.h"
 #include "internal/platform.h"
 #include "internal/environment.h"
@@ -120,6 +122,7 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         if(start>=awake){sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);awake=start+10000000;}
         SceCtrlData pad={0};sceCtrlPeekBufferPositive(0,&pad,1);unsigned held=buttons(pad.buttons);
         FiveInput input={held,held&~previous_buttons,previous_buttons&~held,five_axis(pad.lx,config.deadzone),five_axis(pad.ly,config.deadzone),five_axis(pad.rx,config.deadzone),five_axis(pad.ry,config.deadzone)};previous_buttons=held;
+        five_cores_note(FIVE_CORE_MAIN);
         if(app->update)app->update(app->user,&input,dt);
         if(!running)break;
         uint64_t before=sceKernelGetProcessTimeWide();update_us+=before-start;

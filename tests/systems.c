@@ -157,7 +157,7 @@ static int ordered(const FiveWorld *w,const FiveDrawList *l){
     return 1;
 }
 static FiveWorld big_world;
-static FiveDrawList big_serial,big_even,big_odd;
+static FiveDrawList big_serial,big_even,big_odd,big_third;
 static int test_scale(void){
     FiveWorld *w=&big_world;five_world_init(w);
     FiveObject o={.transform=five_identity(),.mesh=1,.material=1,.bounds={{-1,-1,-1},{1,1,1}}};
@@ -188,6 +188,12 @@ static int test_scale(void){
         five_draw_partition(&big_even,0,2);five_draw_partition(&big_odd,1,2);five_draw_merge(&big_even,&big_odd);
         CHECK(big_even.count==big_serial.count);
         for(unsigned i=0;i<big_serial.count;i++)CHECK(big_even.order[i]==big_serial.order[i]);
+        /* Three-way split, as used by the draw worker on three cores. */
+        big_even=big_odd=big_third=big_serial;
+        five_draw_partition(&big_even,0,3);five_draw_partition(&big_odd,1,3);five_draw_partition(&big_third,2,3);
+        five_draw_merge(&big_even,&big_odd);five_draw_merge(&big_even,&big_third);
+        CHECK(big_even.count==big_serial.count);
+        for(unsigned i=0;i<big_serial.count;i++)CHECK(big_even.order[i]==big_serial.order[i]&&big_even.distance[i]==big_serial.distance[i]);
     }
     /* State order groups opaque materials into contiguous runs. */
     unsigned runs=0,last_material=0;

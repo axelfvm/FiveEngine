@@ -25,6 +25,16 @@ o orçamento de um mundo grande.
 | Água | Grid até 64x64 células, quatro ondas | Diminuir grid, ondas e cobertura transparente da tela |
 | Debug | Pool de rede de 512 KiB, worker e snapshots | Habilitar só quando útil; coletar logs sem acumular indefinidamente |
 
+### Núcleos
+
+O Vita libera três núcleos para aplicações. A thread que apresenta os quadros
+roda a lógica, o envio de desenhos e um terço do culling; o draw worker usa
+duas threads auxiliares fixas nos núcleos 1 e 2 para o restante do culling.
+Streaming, áudio e telemetria ficam restritos aos núcleos 1 e 2, longe do
+núcleo 0. A telemetria mostra `cores_main`, `cores_draw`, `cores_stream` e
+`cores_audio`: máscaras de bits dos núcleos em que cada thread rodou desde a
+amostra anterior (bit 0 = núcleo 0). O Vita3K não reproduz núcleos reais.
+
 ### Memória expandida
 
 Os pacotes gerados por `tools/build.py` pedem ao sistema o orçamento expandido
