@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district','scale'],nargs='?',const='indexed')
     parser.add_argument('--demo-stdin',action='store_true',help='Read a framed DEMO1 district from stdin')
     parser.add_argument('--effects',action='store_true')
+    parser.add_argument('--standard-memory',action='store_true',help='Do not request the expanded application memory budget')
     args=parser.parse_args()
     if args.demo_stdin and (args.benchmark!='district' or args.effects):parser.error('Use --benchmark district without effects')
     if args.effects and args.benchmark!='district':parser.error('--effects requires district')
@@ -121,7 +122,10 @@ def main():
         *['-l'+name for name in libraries],'-o',elf)
     run('vita-elf-create',elf,velf)
     run('vita-make-fself',velf,eboot)
-    run('vita-mksfoex','-s','TITLE_ID='+title_id,'-s','APP_VER='+version,'-s','STITLE=FiveEngine',title,sfo)
+    # ATTRIBUTE2=12 requests the expanded application memory budget.
+    extended=not args.standard_memory and (not args.project or bool(application.get('extended_memory',True)))
+    memory_flags=['-d','ATTRIBUTE2=12'] if extended else []
+    run('vita-mksfoex','-s','TITLE_ID='+title_id,'-s','APP_VER='+version,'-s','STITLE=FiveEngine',*memory_flags,title,sfo)
     # Independent sample geometry. Applications may instead select an external root.
     target=PACKAGE
     asset_args=[]
@@ -131,7 +135,7 @@ def main():
         assert archive.testzip() is None
         assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo',*package_assets}
     report=dict(vpk=str(target),sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                external_data_required=args.demo_stdin,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects,demo_stdin=args.demo_stdin)
+                external_data_required=args.demo_stdin,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects,demo_stdin=args.demo_stdin,extended_memory=extended)
     (OUT/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
 

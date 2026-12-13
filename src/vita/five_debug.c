@@ -6,6 +6,7 @@
 #include "internal/platform.h"
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/io/stat.h>
 #include <psp2/net/net.h>
 #include <psp2/sysmodule.h>
@@ -35,6 +36,11 @@ void five_debug_publish(const FiveStats *frame){
     FrameBufferStats b=frame_buffers_stats();
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"fence_ms\":%.3f,\"submit_ms\":%.3f,\"swap_ms\":%.3f,\"worst_ms\":%.3f,\"material_hits\":%u,\"matrix_hits\":%u,\"uniform_peak\":%u,\"uniform_overflows\":%u,\"waits\":%u,\"drains\":%u,\"retired\":%u,\"reclaimed\":%u,\"forced\":%u,\"frame_errors\":%u}",
         frame->fence_ms,frame->submit_ms,frame->swap_ms,frame->worst_ms,frame->material_hits,frame->matrix_hits,b.uniform_peak,b.uniform_overflows,b.waits,b.drains,b.retired,b.reclaimed,b.forced,b.errors);
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    /* Free memory per type: shows whether the expanded budget is active. */
+    SceKernelFreeMemorySizeInfo mem={.size=sizeof mem};
+    if(sceKernelGetFreeMemorySize(&mem)<0)mem=(SceKernelFreeMemorySizeInfo){0};
+    extra=snprintf(json+n-1,sizeof(json)-n+1,",\"free_user\":%d,\"free_cdram\":%d,\"free_phycont\":%d}",mem.size_user,mem.size_cdram,mem.size_phycont);
     if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
     FiveTerrainStats terrain=five_terrain_stats();
     if(terrain.queries||terrain.coarse||terrain.errors||terrain.gaps){

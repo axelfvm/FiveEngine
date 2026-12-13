@@ -25,6 +25,20 @@ o orçamento de um mundo grande.
 | Água | Grid até 64x64 células, quatro ondas | Diminuir grid, ondas e cobertura transparente da tela |
 | Debug | Pool de rede de 512 KiB, worker e snapshots | Habilitar só quando útil; coletar logs sem acumular indefinidamente |
 
+### Memória expandida
+
+Os pacotes gerados por `tools/build.py` pedem ao sistema o orçamento expandido
+de memória da aplicação (`ATTRIBUTE2=12` no `param.sfo`). Use
+`--standard-memory`, ou `"extended_memory": false` em `application` de um
+projeto, para gerar sem ele. O `build-report.json` registra `extended_memory`.
+
+Isso amplia a memória disponível para blocos do sistema (malhas, arenas,
+texturas). O heap de `malloc` do newlib continua com o padrão do VitaSDK
+(128 MiB); uma aplicação que precise de mais deve definir
+`unsigned int _newlib_heap_size_user = ...;` no próprio código. A telemetria
+mostra `free_user`, `free_cdram` e `free_phycont` em bytes, para conferir no
+aparelho o orçamento efetivo. O Vita3K não reproduz esse orçamento.
+
 Slots limitados não significam memória total pequena. Por exemplo, 255 texturas
 grandes podem ultrapassar a memória disponível muito antes de preencher os
 slots. mesh_bytes também não inclui texturas, alvos, heap da aplicação, áudio
