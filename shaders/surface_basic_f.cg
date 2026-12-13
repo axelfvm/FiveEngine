@@ -1,0 +1,14 @@
+/* Surface program for the common case: opaque, no alpha test, no shadow map,
+ * no local lights, not water. Same result as surface_f in that case, without
+ * the shadow, local-light and water-highlight code. Own uniform layout. */
+uniform sampler2D tex:TEXUNIT0;
+uniform float4 tint,ambient,directColor,lightDirection,controls,fog,eye;
+float4 main(float2 uv:TEXCOORD0,float3 normal:TEXCOORD1,float3 point:TEXCOORD2):COLOR0{
+ float4 c=tex2D(tex,uv)*tint;
+ float3 n=normalize(normal);
+ float3 illumination=ambient.rgb+directColor.rgb*max(dot(n,lightDirection.xyz),0);
+ float3 linear=pow(max(c.rgb,0),2.2)*illumination+c.rgb*controls.y;
+ float mist=1-exp(-fog.w*length(eye.xyz-point));linear=lerp(linear,pow(max(fog.rgb,0),2.2),saturate(mist));
+ if(controls.z>.5)return float4(linear,c.a);
+ return float4(pow(saturate(linear),1/2.2),c.a);
+}

@@ -48,6 +48,17 @@ uniforms do quadro; `prepared_draws` em `five_render_features_stats` e na
 telemetria conta os desenhos feitos assim. No Vita3K, com 1000 objetos (259
 visíveis), o envio caiu de cerca de 1450 para 1130 µs.
 
+## Programa básico de superfície
+
+Quando o material é opaco, sem recorte, não é água, e o quadro não tem mapa de
+sombra válido nem luzes locais, o motor usa `surface_basic_f`: textura, luz
+direcional, ambiente, emissão, névoa, gama e saída HDR, sem os trechos de
+sombra, luzes locais e reflexo da água. O resultado é o mesmo do programa
+completo nesse caso (conferido pixel a pixel no Vita3K com a câmera parada), e
+o programa compilado é cerca de 3,4 vezes menor. Ligar sombra ou luzes locais
+volta automaticamente ao programa completo. `basic_draws` conta esses
+desenhos. O build `--effects` do distrito não usa essa variante.
+
 ## Alpha test e remoção de superfícies ocultas
 
 A GPU do Vita (PowerVR) descarta pixels ocultos antes de sombreá-los, mas só

@@ -64,6 +64,11 @@
     "program": "e518165d6cb63c9fbf96eee9eb9c8a57e7c9ec3ebce6854f3ff81f9366b5da89",
     "compiler": "64abd485066d4cc191cb565fdc8aa30c616fb492431c1852707969f042b3dcc5"
   },
+  "surface_basic_f": {
+    "source": "981b7191cd5e80eb50c4422f43c2542ddb481c14337e16cd8c39b6e39f551b4e",
+    "program": "279cf392cf4b0efec635ac8bcac74f695886f8591e5c884605b0d02bcb9d6624",
+    "compiler": "64abd485066d4cc191cb565fdc8aa30c616fb492431c1852707969f042b3dcc5"
+  },
   "surface_f": {
     "source": "141cae0a81a35138e65415cdec84dba7f000506ac33d245f7fe2975fa1916116",
     "program": "b67bf786817c6fd582d59ef1072a615a80e63571b75a2ca5acb07d4461bb9e18",

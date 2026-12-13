@@ -88,6 +88,15 @@ drawing thread then sets fragment state in list order and issues
 128 KiB per-frame uniform cap use the regular path. `prepared_draws` counts
 these draws.
 
+## Basic surface program
+
+Opaque, non-alpha-tested, non-water draws in frames without a valid shadow map
+or local lights use `surface_basic_f`: texture, directional and ambient light,
+emission, fog, gamma and HDR output, without the shadow, local-light and water
+code. Output matches the full program in that case (pixel-identical frozen
+frames in Vita3K); the compiled program is about 3.4 times smaller. It has its
+own uniform layout and per-material cache. `basic_draws` counts these draws.
+
 ## Alpha test and hidden-surface removal
 
 Opaque materials with `alpha_cutoff == 0` automatically use `surface_solid_f`,

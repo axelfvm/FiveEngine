@@ -12,15 +12,16 @@ extern FiveTexture district_detail;
 _Static_assert(sizeof(FiveGpuSkinVertex)==52&&offsetof(FiveGpuSkinVertex,joint)==48&&sizeof(FiveBone)==48,"skin palette ABI");
 typedef struct {FiveMaterialDesc value;unsigned generation,live;} Material;
 typedef struct {
- SceGxmVertexProgram *vertex;SceGxmFragmentProgram *fragments[4],*shadow,*solid[2];
- SceGxmShaderPatcherId ids[4];unsigned registered;
- const SceGxmProgramParameter *matrices[4],*params[11],*alpha,*bones,*wave_a,*wave_b,*water;
+ SceGxmVertexProgram *vertex;SceGxmFragmentProgram *fragments[4],*shadow,*solid[2],*basic[2];
+ SceGxmShaderPatcherId ids[5];unsigned registered;
+ const SceGxmProgramParameter *matrices[4],*params[11],*basic_params[11],*alpha,*bones,*wave_a,*wave_b,*water;
 } SurfaceProgram;
 static Material materials[RESOURCE_CAPACITY];static SurfaceProgram programs[2];
 static SceGxmVertexProgram *compact_program;
 static vita2d_texture *surface_white,*shadow_target;
 /* All pointers below are borrowed from the current frame arena only. */
-static void *fragment_cache[RESOURCE_CAPACITY][2][2];
+/* Per material, skin, and program family: 0 surface, 1 water, 2 basic. */
+static void *fragment_cache[RESOURCE_CAPACITY][2][3];
 static struct {FiveMat4 model,vp;void *buffer;} last_transform;
 /* Vertex state and draw built ahead of time by jobs (prepared.inc). */
 typedef struct {SceGxmPrecomputedVertexState state;SceGxmPrecomputedDraw draw;unsigned char ready;} Prepared;
@@ -43,7 +44,7 @@ static void program_close(SurfaceProgram *s){
  SceGxmShaderPatcher *p=vita2d_get_shader_patcher();
  for(unsigned i=0;i<4;i++)if(s->fragments[i])sceGxmShaderPatcherReleaseFragmentProgram(p,s->fragments[i]);
  if(s->shadow)sceGxmShaderPatcherReleaseFragmentProgram(p,s->shadow);
- for(unsigned i=0;i<2;i++)if(s->solid[i])sceGxmShaderPatcherReleaseFragmentProgram(p,s->solid[i]);
+ for(unsigned i=0;i<2;i++){if(s->solid[i])sceGxmShaderPatcherReleaseFragmentProgram(p,s->solid[i]);if(s->basic[i])sceGxmShaderPatcherReleaseFragmentProgram(p,s->basic[i]);}
  if(s->vertex)sceGxmShaderPatcherReleaseVertexProgram(p,s->vertex);
  while(s->registered)sceGxmShaderPatcherUnregisterProgram(p,s->ids[--s->registered]);memset(s,0,sizeof *s);
 }
@@ -106,6 +107,18 @@ static int surface_open(unsigned skin){
     .colorSrc=SCE_GXM_BLEND_FACTOR_ONE,.colorDst=SCE_GXM_BLEND_FACTOR_ZERO,.alphaSrc=SCE_GXM_BLEND_FACTOR_ONE,.alphaDst=SCE_GXM_BLEND_FACTOR_ZERO};
    for(unsigned i=0;i<2;i++)if(sceGxmShaderPatcherCreateFragmentProgram(p,s->ids[3],i?SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4:SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
       SCE_GXM_MULTISAMPLE_NONE,&none,vp,s->solid+i)<0)s->solid[i]=NULL;
+  }
+ }
+ /* Basic variant: own uniform layout and cache; absent parameters stay NULL. */
+ {
+  const SceGxmProgram *basic=(const void*)surface_basic_f;unsigned slot_id=s->registered;
+  if(slot_id<5&&sceGxmShaderPatcherRegisterProgram(p,basic,s->ids+slot_id)>=0){
+   s->registered=slot_id+1;
+   for(unsigned i=0;i<11;i++)s->basic_params[i]=sceGxmProgramFindParameterByName(basic,pn[i]);
+   SceGxmBlendInfo none={.colorMask=SCE_GXM_COLOR_MASK_ALL,.colorFunc=SCE_GXM_BLEND_FUNC_ADD,.alphaFunc=SCE_GXM_BLEND_FUNC_ADD,
+    .colorSrc=SCE_GXM_BLEND_FACTOR_ONE,.colorDst=SCE_GXM_BLEND_FACTOR_ZERO,.alphaSrc=SCE_GXM_BLEND_FACTOR_ONE,.alphaDst=SCE_GXM_BLEND_FACTOR_ZERO};
+   for(unsigned i=0;i<2;i++)if(sceGxmShaderPatcherCreateFragmentProgram(p,s->ids[slot_id],i?SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4:SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+      SCE_GXM_MULTISAMPLE_NONE,&none,vp,s->basic+i)<0)s->basic[i]=NULL;
   }
  }
 #endif
@@ -335,8 +348,12 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  SurfaceProgram *s=programs+skin;if(!s->vertex){feature_error();return;}
  Material *mat=materials+mi;unsigned variant=(mat->value.transparent?1:0)|(hdr_scene_active()?2:0);SceGxmContext *ctx=vita2d_get_context();
  if(style&&(style>2||!opaque_programs[style-1]||variant||depth||skin||m->kind==3||mat->value.alpha_cutoff>0)){feature_error();return;}
- const SceGxmProgram *v=(const void*)(skin?skin_v:surface_v),*f=(const void*)(depth?shadow_f:surface_f);
- void **cached=&fragment_cache[mi][skin][m->kind==3];
+ /* Basic program: same result as surface_f when no shadow map, local light,
+  * alpha test, transparency or water is involved. */
+ int basic=!depth&&!style&&m->kind!=3&&!mat->value.transparent&&!(mat->value.alpha_cutoff>0)&&!shadow_valid&&!local_count&&s->basic[variant>>1];
+ const SceGxmProgram *v=(const void*)(skin?skin_v:surface_v),*f=(const void*)(depth?shadow_f:basic?surface_basic_f:surface_f);
+ const SceGxmProgramParameter *const *pp=basic?s->basic_params:s->params;
+ void **cached=&fragment_cache[mi][skin][basic?2:m->kind==3];
  int reuse_model=(m->kind==1||m->kind==4)&&last_transform.buffer&&
   !memcmp(model,&last_transform.model,sizeof *model)&&!memcmp(vp,&last_transform.vp,sizeof *vp);
  const Prepared *pre=active_prepared;
@@ -376,13 +393,13 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
 #ifdef FIVE_DISTRICT_EFFECTS
   values[4][1]=district_effect==1?-2.f:district_detail?-1.f:0.f;
 #endif
-  for(unsigned p=0;p<5;p++)rc|=sceGxmSetUniformDataF(fu,s->params[p],0,4,values[p]);
+  for(unsigned p=0;p<5;p++)if(pp[p])rc|=sceGxmSetUniformDataF(fu,pp[p],0,4,values[p]);
   float pos[4][4]={{0}},rgb[4][4]={{0}},cone[4][4]={{0}};
   for(unsigned j=0;j<4;j++){pos[j][3]=1;cone[j][3]=-2;if(j<local_count){FiveLocalLight *l=local_lights+j;memcpy(pos[j],&l->position,12);pos[j][3]=l->radius;
    for(unsigned k=0;k<3;k++)rgb[j][k]=l->color[k]*l->intensity;memcpy(cone[j],&l->direction,12);cone[j][3]=l->cone_cos;}}
-  rc|=sceGxmSetUniformDataF(fu,s->params[5],0,16,pos[0]);rc|=sceGxmSetUniformDataF(fu,s->params[6],0,16,rgb[0]);rc|=sceGxmSetUniformDataF(fu,s->params[7],0,16,cone[0]);
+  if(pp[5])rc|=sceGxmSetUniformDataF(fu,pp[5],0,16,pos[0]);if(pp[6])rc|=sceGxmSetUniformDataF(fu,pp[6],0,16,rgb[0]);if(pp[7])rc|=sceGxmSetUniformDataF(fu,pp[7],0,16,cone[0]);
   float shadow[]={shadow_valid,shadow_config.bias,shadow_config.strength,shadow_config.pcf&&shadow_config.size?1.f/shadow_config.size:0},eye[]={camera_eye.x,camera_eye.y,camera_eye.z,m->kind==3};
-  rc|=sceGxmSetUniformDataF(fu,s->params[8],0,4,shadow);rc|=sceGxmSetUniformDataF(fu,s->params[9],0,4,fog_value);rc|=sceGxmSetUniformDataF(fu,s->params[10],0,4,eye);
+  if(pp[8])rc|=sceGxmSetUniformDataF(fu,pp[8],0,4,shadow);if(pp[9])rc|=sceGxmSetUniformDataF(fu,pp[9],0,4,fog_value);if(pp[10])rc|=sceGxmSetUniformDataF(fu,pp[10],0,4,eye);
  }
  if(rc>=0)*cached=fu;
  }
@@ -394,7 +411,8 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  }
  vita2d_texture *texture=mat->value.texture?textures[slot(mat->value.texture)].texture:surface_white;
  sceGxmSetVertexProgram(ctx,m->kind==4?compact_program:s->vertex);SceGxmFragmentProgram *program=s->fragments[variant];
- if(!mat->value.transparent&&!(mat->value.alpha_cutoff>0)&&s->solid[variant>>1]){program=s->solid[variant>>1];feature_stats.solid_draws++;}
+ if(basic){program=s->basic[variant>>1];feature_stats.basic_draws++;}
+ else if(!mat->value.transparent&&!(mat->value.alpha_cutoff>0)&&s->solid[variant>>1]){program=s->solid[variant>>1];feature_stats.solid_draws++;}
  sceGxmSetFragmentProgram(ctx,style?opaque_programs[style-1]:depth?s->shadow:program);
  rc|=sceGxmSetFragmentTexture(ctx,0,&texture->gxm_tex);if(!pre)rc|=sceGxmSetVertexStream(ctx,0,m->vertices);
  sceGxmSetCullMode(ctx,mat->value.double_sided?SCE_GXM_CULL_NONE:SCE_GXM_CULL_CW);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
