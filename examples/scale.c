@@ -6,6 +6,7 @@
  * ux0:data/fiveengine/scale.jsonl. No external content is required. */
 #include "five_systems.h"
 #include <psp2/kernel/processmgr.h>
+#include <psp2/io/stat.h>
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -95,12 +96,15 @@ static int load(void *user){
             .tint={1,1,1,glass?.45f:1},.transparent=glass,.double_sided=1});
         if(!textures[i]||!materials[i])return 0;
     }
+    sceIoMkdir("ux0:data/fiveengine",0777);
     FILE *f=fopen("ux0:data/fiveengine/scale.jsonl","wb");if(f)fclose(f);
     worker=five_draw_worker_create();
     return worker&&five_lighting_set(&sun)&&populate()&&five_debug_start(31338,"ux0:data/fiveengine");
 }
 static void update(void *user,const FiveInput *in,float dt){
-    (void)user;(void)in;(void)dt;
+    (void)user;(void)dt;
+    /* On hardware: START exits; an empty sky means every phase was recorded. */
+    if(in&&(in->pressed&FIVE_START))five_quit();
     uint64_t now=sceKernelGetProcessTimeWide();
     if(last&&!finished&&now-phase_start>=WARMUP_US){unsigned us=(unsigned)(now-last);acc.frame+=us;acc.frames++;if(us>acc.peak)acc.peak=us;acc.draw_calls+=five_stats()->draw_calls;}
     last=now;
@@ -120,6 +124,7 @@ static void update(void *user,const FiveInput *in,float dt){
 }
 static void draw(void *user){
     (void)user;
+    if(finished){if(pending){five_draw_worker_finish(worker);pending=0;}return;}
     uint64_t before=sceKernelGetProcessTimeWide();
     const FiveDrawList *list=&serial;
     if(parallel()){if(!pending)return;list=five_draw_worker_finish(worker);pending=0;if(!list){errors++;return;}}
