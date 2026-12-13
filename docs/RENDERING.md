@@ -77,6 +77,15 @@ and waits for the pass before sampling it. Disabling drains pending GPU work
 and frees the target. Reconfiguration temporarily holds old/new allocations
 so allocation failure can preserve the old configuration.
 
+## Alpha test and hidden-surface removal
+
+Opaque materials with `alpha_cutoff == 0` automatically use `surface_solid_f`,
+the surface program without `discard`, so PowerVR hidden-surface removal stays
+active. Alpha-tested and transparent materials keep the original program.
+`solid_draws` in `five_render_features_stats` and telemetry counts these draws.
+The uniform layout of both programs is checked at load; on mismatch the
+alpha-tested program is used. The district `--effects` build does not use it.
+
 ## Rigid instancing
 
 `five_instanced_create` builds a mesh with up to `FIVE_INSTANCE_MAX` (64)

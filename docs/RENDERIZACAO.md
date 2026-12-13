@@ -34,6 +34,18 @@ uma tentativa de destruir textura ainda retida é rejeitada. Alterações de
 material exigem criar uma nova descrição/recurso; não há setter de edição
 in-place na API pública.
 
+## Alpha test e remoção de superfícies ocultas
+
+A GPU do Vita (PowerVR) descarta pixels ocultos antes de sombreá-los, mas só
+para shaders sem `discard`. Por isso materiais opacos com `alpha_cutoff == 0`
+usam automaticamente uma variante do shader de superfície sem alpha test
+(`surface_solid_f`), com o mesmo resultado visual. Materiais com
+`alpha_cutoff > 0` (folhagem, grades) e transparentes continuam no programa
+com `discard`; use recorte só onde ele for necessário. O contador
+`solid_draws` de `five_render_features_stats` (e da telemetria) mostra quantos
+desenhos usaram a variante. O build de diagnóstico `--effects` do distrito não
+a utiliza.
+
 ## Superfícies opacas rápidas
 
 Para geometria estática opaca em LDR, `five_opaque_draw` usa um fragment

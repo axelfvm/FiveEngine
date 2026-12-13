@@ -10,8 +10,8 @@ extern FiveTexture district_detail;
 _Static_assert(sizeof(FiveGpuSkinVertex)==52&&offsetof(FiveGpuSkinVertex,joint)==48&&sizeof(FiveBone)==48,"skin palette ABI");
 typedef struct {FiveMaterialDesc value;unsigned generation,live;} Material;
 typedef struct {
- SceGxmVertexProgram *vertex;SceGxmFragmentProgram *fragments[4],*shadow;
- SceGxmShaderPatcherId ids[3];unsigned registered;
+ SceGxmVertexProgram *vertex;SceGxmFragmentProgram *fragments[4],*shadow,*solid[2];
+ SceGxmShaderPatcherId ids[4];unsigned registered;
  const SceGxmProgramParameter *matrices[4],*params[11],*alpha,*bones,*wave_a,*wave_b,*water;
 } SurfaceProgram;
 static Material materials[RESOURCE_CAPACITY];static SurfaceProgram programs[2];
@@ -37,6 +37,7 @@ static void program_close(SurfaceProgram *s){
  SceGxmShaderPatcher *p=vita2d_get_shader_patcher();
  for(unsigned i=0;i<4;i++)if(s->fragments[i])sceGxmShaderPatcherReleaseFragmentProgram(p,s->fragments[i]);
  if(s->shadow)sceGxmShaderPatcherReleaseFragmentProgram(p,s->shadow);
+ for(unsigned i=0;i<2;i++)if(s->solid[i])sceGxmShaderPatcherReleaseFragmentProgram(p,s->solid[i]);
  if(s->vertex)sceGxmShaderPatcherReleaseVertexProgram(p,s->vertex);
  while(s->registered)sceGxmShaderPatcherUnregisterProgram(p,s->ids[--s->registered]);memset(s,0,sizeof *s);
 }
@@ -83,6 +84,24 @@ static int surface_open(unsigned skin){
  if(sceGxmShaderPatcherRegisterProgram(p,(const void*)shadow_f,s->ids+2)<0)goto fail;s->registered=3;
  s->alpha=sceGxmProgramFindParameterByName((const void*)shadow_f,"shadowAlpha");if(!s->alpha)goto fail;
  if(sceGxmShaderPatcherCreateFragmentProgram(p,s->ids[2],SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,NULL,vp,&s->shadow)<0)goto fail;
+#ifndef FIVE_DISTRICT_EFFECTS
+ /* Optional discard-free variant for opaque materials without alpha test.
+  * It shares the fragment uniform buffer, so its layout must match exactly;
+  * otherwise the alpha-tested program stays in use. */
+ {
+  const SceGxmProgram *solid=(const void*)surface_solid_f;int same=sceGxmProgramGetDefaultUniformBufferSize(solid)==sceGxmProgramGetDefaultUniformBufferSize(fp);
+  for(unsigned i=0;i<11&&same;i++){const SceGxmProgramParameter *q=sceGxmProgramFindParameterByName(solid,pn[i]);
+   same=q&&sceGxmProgramParameterGetResourceIndex(q)==sceGxmProgramParameterGetResourceIndex(s->params[i])&&
+        sceGxmProgramParameterGetContainerIndex(q)==sceGxmProgramParameterGetContainerIndex(s->params[i]);}
+  if(same&&sceGxmShaderPatcherRegisterProgram(p,solid,s->ids+3)>=0){
+   s->registered=4;
+   SceGxmBlendInfo none={.colorMask=SCE_GXM_COLOR_MASK_ALL,.colorFunc=SCE_GXM_BLEND_FUNC_ADD,.alphaFunc=SCE_GXM_BLEND_FUNC_ADD,
+    .colorSrc=SCE_GXM_BLEND_FACTOR_ONE,.colorDst=SCE_GXM_BLEND_FACTOR_ZERO,.alphaSrc=SCE_GXM_BLEND_FACTOR_ONE,.alphaDst=SCE_GXM_BLEND_FACTOR_ZERO};
+   for(unsigned i=0;i<2;i++)if(sceGxmShaderPatcherCreateFragmentProgram(p,s->ids[3],i?SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4:SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+      SCE_GXM_MULTISAMPLE_NONE,&none,vp,s->solid+i)<0)s->solid[i]=NULL;
+  }
+ }
+#endif
  if(!surface_white){surface_white=vita2d_create_empty_texture(8,8);if(!surface_white)goto fail;memset(vita2d_texture_get_datap(surface_white),255,256);}return 1;
 fail:program_close(s);feature_stats.errors++;return 0;
 }
@@ -365,7 +384,9 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
   rc|=sceGxmSetFragmentTexture(ctx,1,shadow_valid?&shadow_target->gxm_tex:&surface_white->gxm_tex);
  }
  vita2d_texture *texture=mat->value.texture?textures[slot(mat->value.texture)].texture:surface_white;
- sceGxmSetVertexProgram(ctx,m->kind==4?compact_program:s->vertex);sceGxmSetFragmentProgram(ctx,style?opaque_programs[style-1]:depth?s->shadow:s->fragments[variant]);
+ sceGxmSetVertexProgram(ctx,m->kind==4?compact_program:s->vertex);SceGxmFragmentProgram *program=s->fragments[variant];
+ if(!mat->value.transparent&&!(mat->value.alpha_cutoff>0)&&s->solid[variant>>1]){program=s->solid[variant>>1];feature_stats.solid_draws++;}
+ sceGxmSetFragmentProgram(ctx,style?opaque_programs[style-1]:depth?s->shadow:program);
  rc|=sceGxmSetFragmentTexture(ctx,0,&texture->gxm_tex);rc|=sceGxmSetVertexStream(ctx,0,m->vertices);
  sceGxmSetCullMode(ctx,mat->value.double_sided?SCE_GXM_CULL_NONE:SCE_GXM_CULL_CW);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
  SceGxmDepthWriteMode write=mat->value.transparent&&!depth?SCE_GXM_DEPTH_WRITE_DISABLED:SCE_GXM_DEPTH_WRITE_ENABLED;
