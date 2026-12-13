@@ -1,5 +1,7 @@
 /* Forward materials and optional bounded rendering systems; presenting thread only. */
 #include "shaders.h"
+#include "five_jobs.h"
+#include "internal/visibility.h"
 #ifdef FIVE_DISTRICT_EFFECTS
 #include "district_f.h"
 #define surface_f district_f
@@ -20,9 +22,13 @@ static vita2d_texture *surface_white,*shadow_target;
 /* All pointers below are borrowed from the current frame arena only. */
 static void *fragment_cache[RESOURCE_CAPACITY][2][2];
 static struct {FiveMat4 model,vp;void *buffer;} last_transform;
+/* Vertex state and draw built ahead of time by jobs (prepared.inc). */
+typedef struct {SceGxmPrecomputedVertexState state;SceGxmPrecomputedDraw draw;unsigned char ready;} Prepared;
+static const Prepared *active_prepared;
+static const FiveDrawList *prepared_list;static int prepared_jobs;
 static void begin_surface_pass(void){
  memset(fragment_cache,0,sizeof fragment_cache);
- last_transform.buffer=NULL;
+ last_transform.buffer=NULL;prepared_list=NULL;
 }
 static FiveLighting lighting={{0,.7071f,.7071f},{.2f,.2f,.2f},{.8f,.8f,.8f}};
 static FiveLocalLight local_lights[4];static unsigned local_count;
@@ -55,6 +61,7 @@ static void opaque_close(void){
 }
 static void surface_shutdown(void){
  frame_buffers_wait_idle();
+ prepared_list=NULL;if(prepared_jobs){five_jobs_stop();prepared_jobs=0;}
  if(compact_program)sceGxmShaderPatcherReleaseVertexProgram(vita2d_get_shader_patcher(),compact_program);
  opaque_close();compact_program=NULL;program_close(programs);program_close(programs+1);
  if(surface_white){vita2d_free_texture(surface_white);surface_white=NULL;}
@@ -332,11 +339,13 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  void **cached=&fragment_cache[mi][skin][m->kind==3];
  int reuse_model=(m->kind==1||m->kind==4)&&last_transform.buffer&&
   !memcmp(model,&last_transform.model,sizeof *model)&&!memcmp(vp,&last_transform.vp,sizeof *vp);
- void *vu=reuse_model?last_transform.buffer:frame_uniforms_allocate(sceGxmProgramGetDefaultUniformBufferSize(v));
+ const Prepared *pre=active_prepared;
+ void *vu=pre?NULL:reuse_model?last_transform.buffer:frame_uniforms_allocate(sceGxmProgramGetDefaultUniformBufferSize(v));
  void *fu=*cached?*cached:frame_uniforms_allocate(sceGxmProgramGetDefaultUniformBufferSize(f));
- const uint16_t *indices=m->indices;if(!vu||!fu||!indices){feature_error();return;}
- int rc=0;rc|=sceGxmSetVertexDefaultUniformBuffer(ctx,vu);rc|=sceGxmSetFragmentDefaultUniformBuffer(ctx,fu);
- if(reuse_model)stats.matrix_hits++;
+ const uint16_t *indices=m->indices;if((!vu&&!pre)||!fu||!indices){feature_error();return;}
+ int rc=0;if(!pre)rc|=sceGxmSetVertexDefaultUniformBuffer(ctx,vu);rc|=sceGxmSetFragmentDefaultUniformBuffer(ctx,fu);
+ if(pre){}
+ else if(reuse_model)stats.matrix_hits++;
  else {
  FiveMat4 normal,mvp=five_multiply(*vp,*model),light=five_multiply(shadow_matrix,*model);
  if(!surface_normal(model,&normal)){feature_error();return;}
@@ -387,11 +396,17 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  sceGxmSetVertexProgram(ctx,m->kind==4?compact_program:s->vertex);SceGxmFragmentProgram *program=s->fragments[variant];
  if(!mat->value.transparent&&!(mat->value.alpha_cutoff>0)&&s->solid[variant>>1]){program=s->solid[variant>>1];feature_stats.solid_draws++;}
  sceGxmSetFragmentProgram(ctx,style?opaque_programs[style-1]:depth?s->shadow:program);
- rc|=sceGxmSetFragmentTexture(ctx,0,&texture->gxm_tex);rc|=sceGxmSetVertexStream(ctx,0,m->vertices);
+ rc|=sceGxmSetFragmentTexture(ctx,0,&texture->gxm_tex);if(!pre)rc|=sceGxmSetVertexStream(ctx,0,m->vertices);
  sceGxmSetCullMode(ctx,mat->value.double_sided?SCE_GXM_CULL_NONE:SCE_GXM_CULL_CW);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
  SceGxmDepthWriteMode write=mat->value.transparent&&!depth?SCE_GXM_DEPTH_WRITE_DISABLED:SCE_GXM_DEPTH_WRITE_ENABLED;
  sceGxmSetFrontDepthWriteEnable(ctx,write);sceGxmSetBackDepthWriteEnable(ctx,write);
- int failed=rc<0||sceGxmDraw(ctx,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,indices+3*first,3*triangles)<0;
+ int failed;
+ if(pre){
+  sceGxmSetPrecomputedVertexState(ctx,&pre->state);
+  failed=rc<0||sceGxmDrawPrecomputed(ctx,&pre->draw)<0;
+  sceGxmSetPrecomputedVertexState(ctx,NULL);
+  if(!failed)feature_stats.prepared_draws++;
+ }else failed=rc<0||sceGxmDraw(ctx,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,indices+3*first,3*triangles)<0;
  sceGxmSetCullMode(ctx,SCE_GXM_CULL_NONE);sceGxmSetFrontDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);sceGxmSetBackDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);
  if(failed){feature_error();return;}
  if(depth)feature_stats.shadow_draws++;else{stats.draw_calls++;stats.triangles+=triangles;if(skin)feature_stats.skin_draws++;if(m->kind==3)feature_stats.water_draws++;}
@@ -482,3 +497,4 @@ static void shadow_render(void){
  }
  drawing=0;vita2d_end_drawing();vita2d_wait_rendering_done();vita2d_set_clear_color(config.clear_color);shadow_valid=1;shadow_time=now;feature_stats.shadow_updates++;
 }
+#include "prepared.inc"

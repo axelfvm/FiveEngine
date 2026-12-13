@@ -175,6 +175,10 @@ falhas da chamada de saída; não é medição independente de underrun físico.
 | `five_world_init` | Zera mundo novo; não libera recursos de mundo anterior |
 | `five_world_add` | Copia objeto para slot livre e retorna entidade com geração |
 | `five_world_get` | Ponteiro para objeto vivo e geração correspondente, ou NULL |
+| `five_jobs_start` / `five_jobs_stop` | Inicia ou libera (com contagem de referências) os dois workers do sistema de tarefas nos núcleos 1 e 2 |
+| `five_jobs_submit` | Enfileira function(data,0..count-1) num FiveJobGroup zerado; tudo ou nada, até FIVE_JOB_CAPACITY (256) |
+| `five_jobs_wait` | Espera o grupo terminar, executando tarefas da fila enquanto espera |
+| `five_jobs_stats` | Workers ativos, tarefas enviadas, executadas, ajudadas por quem esperava, recusadas e pico da fila |
 | `five_world_set_order` | FIVE_ORDER_DISTANCE (padrão) ou FIVE_ORDER_STATE para opacos; 0 para valor inválido |
 | `five_world_rebase` | Subtrai shift finito da translação de todos os objetos vivos; retorna quantos moveu |
 | `five_origin_init` | Configura limite e passo da origem flutuante; passo >0 e limite >= passo/2 |

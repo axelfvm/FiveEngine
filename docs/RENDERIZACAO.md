@@ -34,6 +34,20 @@ uma tentativa de destruir textura ainda retida é rejeitada. Alterações de
 material exigem criar uma nova descrição/recurso; não há setter de edição
 in-place na API pública.
 
+## Desenhos pré-computados
+
+Ao enviar uma lista com pelo menos 16 objetos, `five_draw_submit` prepara antes
+o trabalho de vértice das superfícies rígidas (malhas comuns e compactas, sem
+pose): matrizes MVP, normal e sombra, buffer de uniforms, estado de vértice e
+desenho pré-computados da GXM. Esse trabalho é dividido entre a thread de
+desenho e as tarefas dos núcleos 1 e 2. Em seguida a thread de desenho, na
+ordem da lista, configura fragmento, texturas e estados e chama
+`sceGxmDrawPrecomputed`. Skinning, instâncias, água e objetos além do limite
+de memória seguem o caminho normal. A preparação usa até 128 KiB da arena de
+uniforms do quadro; `prepared_draws` em `five_render_features_stats` e na
+telemetria conta os desenhos feitos assim. No Vita3K, com 1000 objetos (259
+visíveis), o envio caiu de cerca de 1450 para 1130 µs.
+
 ## Alpha test e remoção de superfícies ocultas
 
 A GPU do Vita (PowerVR) descarta pixels ocultos antes de sombreá-los, mas só

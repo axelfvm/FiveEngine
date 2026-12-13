@@ -4,6 +4,8 @@
 #include "internal/visibility.h"
 #include "internal/content.h"
 #include "internal/mixer.h"
+#include "internal/jobs.h"
+#include "five_jobs.h"
 #include <math.h>
 #include <string.h>
 #define CHECK(x) do{if(!(x))return 1000+__LINE__;}while(0)
@@ -34,6 +36,8 @@ void five_surface_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const Fiv
 void five_skin_mesh_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const FiveMat4 *vp,const FiveBone *pose,unsigned bones){(void)pose;(void)bones;five_surface_draw(m,t,model,vp);}
 /* Meshes >=100 act as instanced meshes with three replicas. */
 static unsigned batch_mesh[16],batch_material[16],batch_count[16],batches;static float batch_x[16];
+int five_render_prepare_list(const FiveDrawList *l){(void)l;return 0;}
+int five_render_draw_prepared(const FiveDrawList *l,unsigned p){(void)l;(void)p;return 0;}
 unsigned five_mesh_instances(FiveMesh m){return m>=100?3:0;}
 void five_instanced_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *v,const FiveBone *b,unsigned n){(void)v;
     if(batches<16){batch_mesh[batches]=m;batch_material[batches]=t;batch_count[batches]=n;batch_x[batches]=b[0].m[3];}
@@ -248,6 +252,31 @@ static int test_instancing(void){
     CHECK(draw_count==5&&batches==3&&batch_count[0]==3&&batch_count[1]==2&&batch_x[0]==.1f);
     return 0;
 }
+/* No workers in the ARM harness: waiting threads run every job. */
+void five_jobs_wake(unsigned count){(void)count;}
+void five_jobs_pause(void){}
+unsigned five_jobs_workers(void){return 0;}
+static unsigned job_hits[8];
+static void count_job(void *data,unsigned index){unsigned *base=data;base[index]+=index+1;}
+static int test_jobs(void){
+    FiveJobGroup group={0};
+    CHECK(five_jobs_submit(&group,count_job,job_hits,3)&&group.remaining==3);
+    five_jobs_wait(&group);
+    CHECK(!group.remaining&&job_hits[0]==1&&job_hits[1]==2&&job_hits[2]==3&&!job_hits[3]);
+    /* Ring wraparound and group reuse. */
+    for(unsigned r=0;r<200;r++){CHECK(five_jobs_submit(&group,count_job,job_hits,2));five_jobs_wait(&group);}
+    CHECK(job_hits[0]==201&&job_hits[1]==402&&!group.remaining);
+    /* All-or-nothing capacity and argument checks. */
+    FiveJobGroup full={0},extra={0};
+    CHECK(!five_jobs_submit(&full,count_job,job_hits,FIVE_JOB_CAPACITY+1)&&!five_jobs_submit(&full,NULL,job_hits,1));
+    CHECK(five_jobs_submit(&full,count_job,job_hits+4,FIVE_JOB_CAPACITY-1)&&!five_jobs_submit(&extra,count_job,job_hits,2));
+    CHECK(five_jobs_submit(&extra,count_job,job_hits+4,1));
+    /* Waiting on one group also drains the others that are queued ahead. */
+    five_jobs_wait(&extra);CHECK(!extra.remaining&&!full.remaining);
+    FiveJobStats s=five_jobs_stats();
+    CHECK(s.submitted==3+400+FIVE_JOB_CAPACITY&&s.executed==s.submitted&&s.helped==s.executed&&s.rejected==1&&s.peak==FIVE_JOB_CAPACITY&&!s.workers);
+    return 0;
+}
 int test_systems(void){
     FiveWorld world;five_world_init(&world);FiveMat4 identity=five_identity();
     FiveObject object={.transform=identity,.mesh=1,.material=1,.bounds={{-.1f,-.1f,-.1f},{.1f,.1f,.1f}}};
@@ -318,5 +347,6 @@ int test_systems(void){
     five_world_stream_shutdown(&stream);
     { int scale=test_scale();if(scale)return scale; }
     { int inst=test_instancing();if(inst)return inst; }
+    { int jobs=test_jobs();if(jobs)return jobs; }
     int status=test_terrain(&world);return status?status:test_city(&world);
 }

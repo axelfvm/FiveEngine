@@ -113,7 +113,8 @@ int five_shadow_configure(const FiveShadowConfig *config); /* NULL disables. */
 /* Borrowed world/poses must remain alive until detached or shutdown. */
 int five_shadow_scene(const struct FiveWorldTag *world,const FiveMat4 *light_view_projection);
 /* solid_draws: opaque draws using the discard-free program (hidden-surface removal friendly). */
-typedef struct {unsigned shadow_updates,shadow_draws,skin_draws,water_draws,local_lights,shadow_bytes,errors,solid_draws;} FiveRenderFeaturesStats;
+/* prepared_draws: draws whose vertex work was precomputed by jobs. */
+typedef struct {unsigned shadow_updates,shadow_draws,skin_draws,water_draws,local_lights,shadow_bytes,errors,solid_draws,prepared_draws;} FiveRenderFeaturesStats;
 FiveRenderFeaturesStats five_render_features_stats(void);
 
 typedef struct {

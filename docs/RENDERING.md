@@ -77,6 +77,17 @@ and waits for the pass before sampling it. Disabling drains pending GPU work
 and frees the target. Reconfiguration temporarily holds old/new allocations
 so allocation failure can preserve the old configuration.
 
+## Precomputed draws
+
+For lists of at least 16 objects, `five_draw_submit` precomputes the vertex
+work of rigid surfaces (regular and compact meshes without pose): MVP, normal
+and shadow matrices, uniform buffer, and GXM precomputed vertex state and
+draw. The drawing thread and the core 1 and 2 jobs share that work; the
+drawing thread then sets fragment state in list order and issues
+`sceGxmDrawPrecomputed`. Skinning, instances, water and objects beyond the
+128 KiB per-frame uniform cap use the regular path. `prepared_draws` counts
+these draws.
+
 ## Alpha test and hidden-surface removal
 
 Opaque materials with `alpha_cutoff == 0` automatically use `surface_solid_f`,

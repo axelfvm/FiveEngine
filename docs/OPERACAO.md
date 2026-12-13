@@ -28,10 +28,11 @@ o orçamento de um mundo grande.
 ### Núcleos
 
 O Vita libera três núcleos para aplicações. A thread que apresenta os quadros
-roda a lógica, o envio de desenhos e um terço do culling; o draw worker usa
-duas threads auxiliares fixas nos núcleos 1 e 2 para o restante do culling.
+roda a lógica, o envio de desenhos e um terço do culling. O sistema de tarefas
+(`five_jobs.h`) mantém dois workers fixos nos núcleos 1 e 2; o draw worker
+envia a eles os outros dois terços do culling.
 Streaming, áudio e telemetria ficam restritos aos núcleos 1 e 2, longe do
-núcleo 0. A telemetria mostra `cores_main`, `cores_draw`, `cores_stream` e
+núcleo 0. A telemetria mostra `cores_main`, `cores_jobs`, `cores_stream` e
 `cores_audio`: máscaras de bits dos núcleos em que cada thread rodou desde a
 amostra anterior (bit 0 = núcleo 0). O Vita3K não reproduz núcleos reais.
 

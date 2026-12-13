@@ -224,10 +224,12 @@ void five_draw_submit(const FiveDrawList *l){
     if(!l||!l->world)return;
     FiveBone batch[FIVE_INSTANCE_MAX];
     unsigned char used[(FIVE_WORLD_CAPACITY+7)/8]={0};
+    five_render_prepare_list(l);
     for(unsigned i=0;i<l->count;i++){
         if(used[i/8]&(1u<<(i%8)))continue;
         const FiveObject *o=l->world->objects+l->order[i];
         if(!batchable(o)){
+            if(five_render_draw_prepared(l,i))continue;
             if(o->pose)five_skin_mesh_draw(o->mesh,o->material,&o->transform,&l->vp,o->pose,o->bone_count);
             else five_surface_draw(o->mesh,o->material,&o->transform,&l->vp);
             continue;
