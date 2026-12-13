@@ -14,7 +14,8 @@ project. All changes belong to this repository.
 | Materials | Tint, directional/ambient lighting, emissive factor, alpha test/blend, two-sided surfaces, inverse-transpose normals | Material retains its texture; release material before texture |
 | Local lighting | Point/spot forward illumination with finite-radius falloff | Up to four caller-selected world-space lights |
 | Shadows | Cached directional map, alpha-tested static/skinned casters, optional 2x2 PCF | 128/256/512 resolution, 1..60 Hz, explicit caster budget |
-| Scene | Instances, local bounds, frustum culling, distance cutoff, resident-mask LOD selection | Caller-owned 256-object world; opaque near-first, transparent far-first |
+| Scene | Instances, local bounds, sphere-then-box frustum culling, distance cutoff, resident-mask LOD selection, heapsort ordering, linear partition merge | Caller-owned world of `FIVE_WORLD_CAPACITY` objects (default 1024, up to 2047); opaque near-first or grouped by material/mesh, transparent far-first |
+| Floating origin | Double-precision accumulated origin, snapped shifts, world and streamer rebase | Caller applies the shift to its own positions; outside draw and draw-worker jobs |
 | Streaming | Asynchronous offset/length reads, deduplication, pinning, LRU cache, distance-driven scene cells with hysteresis | 32 blobs and 32 cells; caller selects CPU/GPU budgets |
 | Audio | PCM16 mono/stereo 48 kHz, WAV loading, pan/gain, loops, saturated stereo mix | 32 clips, 16 voices, 64-command queue, 8 MiB total clip budget |
 | HDR | RGBA16F scene, GPU luminance reduction, exposure adaptation/history, filmic tonemap, camera cut | Explicit opt-in; default 480x272, 15 Hz metering; configurable up to 960x544 |

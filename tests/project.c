@@ -32,6 +32,8 @@ FiveMaterial five_material_create(const FiveMaterialDesc *d){(void)d;if(fail_mat
 void five_material_destroy(FiveMaterial h){if(h)materials--;}
 void five_surface_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *a,const FiveMat4 *b){(void)m;(void)t;(void)a;(void)b;}
 void five_skin_mesh_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *a,const FiveMat4 *b,const FiveBone *p,unsigned n){(void)p;(void)n;five_surface_draw(m,t,a,b);}
+unsigned five_mesh_instances(FiveMesh m){(void)m;return 0;}
+void five_instanced_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *v,const FiveBone *b,unsigned n){(void)m;(void)t;(void)v;(void)b;(void)n;}
 int five_audio_running(void){return audio_active;}int five_audio_start(void){audio_active=1;return 1;}void five_audio_shutdown(void){audio_active=0;}
 FiveSound five_sound_create(const int16_t *p,unsigned f,unsigned c){(void)p;(void)f;(void)c;sounds++;return generation++;}
 void five_sound_destroy(FiveSound h){if(h)sounds--;}

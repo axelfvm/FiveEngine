@@ -215,7 +215,7 @@ static FiveMesh upload_surface(const void *vertices,unsigned stride,unsigned cou
  uint16_t *gpu_indices=(uint16_t*)((unsigned char*)base+count*stride);
  memcpy(gpu_indices,ix,n*sizeof *ix);
  meshes[s].indices=gpu_indices;
- Mesh *m=meshes+s;m->vertices=base;m->memory=mem;m->count=n;m->bytes=aligned;m->kind=kind;m->bones=bones;m->generation=generation(m->generation);stats.mesh_bytes+=aligned;return (m->generation<<8)|(s+1);
+ Mesh *m=meshes+s;m->vertices=base;m->memory=mem;m->count=n;m->bytes=aligned;m->kind=kind;m->bones=bones;m->instances=0;m->generation=generation(m->generation);stats.mesh_bytes+=aligned;return (m->generation<<8)|(s+1);
 }
 FiveMesh five_surface_create(const FiveSurfaceVertex *v,unsigned count,const uint16_t *ix,unsigned n){
  if(!v||!count||count>65535)return 0;for(unsigned i=0;i<count;i++){const float *f=&v[i].x;for(unsigned k=0;k<8;k++)if(!isfinite(f[k]))return 0;}
@@ -304,7 +304,7 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  Mesh *m=meshes+i;unsigned skin=m->kind==2;
  if(!triangles)triangles=m->count/3;
  if(first>m->count/3||triangles>m->count/3-first){feature_error();return;}
- if(skin){if(!pose||bones!=m->bones){feature_error();return;}for(unsigned b=0;b<bones;b++)for(unsigned k=0;k<12;k++)if(!isfinite(pose[b].m[k])){feature_error();return;}}
+ if(skin){if(!pose||(m->instances?(!bones||bones>m->bones):bones!=m->bones)){feature_error();return;}for(unsigned b=0;b<bones;b++)for(unsigned k=0;k<12;k++)if(!isfinite(pose[b].m[k])){feature_error();return;}}
 
  SurfaceProgram *s=programs+skin;if(!s->vertex){feature_error();return;}
  Material *mat=materials+mi;unsigned variant=(mat->value.transparent?1:0)|(hdr_scene_active()?2:0);SceGxmContext *ctx=vita2d_get_context();
@@ -387,9 +387,43 @@ void five_surface_draw(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *model,cons
 void five_skin_mesh_draw(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *model,const FiveMat4 *vp,const FiveBone *pose,unsigned bones){
  unsigned i=slot(mesh);if(i==RESOURCE_CAPACITY||meshes[i].kind!=2){feature_error();return;}surface_submit(mesh,mat,model,vp,pose,bones,0,0);
 }
+/* Rigid instancing on the skinning path: copy c of the mesh is bound to
+ * palette entry c, which holds that instance's affine world transform. */
+static FiveBone instance_bone(const FiveMat4 *m){
+ FiveBone b;for(unsigned r=0;r<3;r++)for(unsigned c=0;c<4;c++)b.m[r*4+c]=m->m[c*4+r];return b;
+}
+FiveMesh five_instanced_create(const FiveSurfaceVertex *v,unsigned count,const uint16_t *ix,unsigned n,unsigned copies){
+ if(!initialized||drawing||!v||!ix||!count||!n||n%3||!copies||copies>FIVE_INSTANCE_MAX||count*copies>65535||n*copies>65535)return 0;
+ for(unsigned i=0;i<n;i++)if(ix[i]>=count)return 0;
+ FiveGpuSkinVertex *sv=malloc(count*copies*sizeof *sv);uint16_t *si=malloc(n*copies*sizeof *si);
+ if(!sv||!si){free(sv);free(si);return 0;}
+ for(unsigned c=0;c<copies;c++){
+  for(unsigned i=0;i<count;i++)sv[c*count+i]=(FiveGpuSkinVertex){v[i],{1,0,0,0},{(uint8_t)c,0,0,0}};
+  for(unsigned i=0;i<n;i++)si[c*n+i]=(uint16_t)(ix[i]+c*count);
+ }
+ FiveMesh mesh=five_skin_mesh_create(sv,count*copies,si,n*copies,copies);free(sv);free(si);
+ if(mesh)meshes[slot(mesh)].instances=copies;
+ return mesh;
+}
+unsigned five_mesh_instances(FiveMesh mesh){
+ unsigned i=slot(mesh);
+ if(i==RESOURCE_CAPACITY||!meshes[i].vertices||meshes[i].generation!=(mesh>>8)||meshes[i].kind!=2)return 0;
+ return meshes[i].instances;
+}
+void five_instanced_draw(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *vp,const FiveBone *transforms,unsigned count){
+ unsigned i=slot(mesh),copies=five_mesh_instances(mesh);
+ if(!copies||!transforms||!count||count>copies){feature_error();return;}
+ FiveMat4 identity=five_identity();
+ surface_submit_range(mesh,mat,&identity,vp,transforms,count,0,0,0,meshes[i].count/3/copies*count,0);
+}
 void five_water_draw(FiveMesh mesh,FiveMaterial mat,const FiveMat4 *vp,float seconds){
  unsigned i=slot(mesh);if(i==RESOURCE_CAPACITY||meshes[i].kind!=3||!isfinite(seconds)||fabsf(seconds)>100000){feature_error();return;}
  FiveMat4 model=five_translation(meshes[i].water.center);surface_submit(mesh,mat,&model,vp,NULL,0,seconds,0);
+}
+int five_water_move(FiveMesh mesh,FiveVec3 center){
+ unsigned i=slot(mesh);
+ if(i==RESOURCE_CAPACITY||meshes[i].kind!=3||meshes[i].generation!=(mesh>>8)||!isfinite(center.x)||!isfinite(center.y)||!isfinite(center.z))return 0;
+ meshes[i].water.center=center;return 1;
 }
 int five_shadow_configure(const FiveShadowConfig *c){
  if(!initialized||drawing)return 0;
@@ -413,7 +447,11 @@ static void shadow_render(void){
   const FiveObject *o=shadow_world->objects+i;if(!o->live||o->no_shadow||o->transparent)continue;
   unsigned slot_id=slot(o->mesh);if(slot_id==RESOURCE_CAPACITY||meshes[slot_id].kind==3||!meshes[slot_id].kind)continue;
   FiveMat4 clip=five_multiply(shadow_matrix,o->transform);if(!five_bounds_visible(o->bounds,&clip))continue;
-  surface_submit(o->mesh,o->material,&o->transform,&shadow_matrix,o->pose,o->bone_count,0,1);drawn++;
+  if(meshes[slot_id].instances&&!o->pose){
+   FiveBone bone=instance_bone(&o->transform);FiveMat4 identity=five_identity();
+   surface_submit_range(o->mesh,o->material,&identity,&shadow_matrix,&bone,1,0,1,0,meshes[slot_id].count/3/meshes[slot_id].instances,0);
+  }else surface_submit(o->mesh,o->material,&o->transform,&shadow_matrix,o->pose,o->bone_count,0,1);
+  drawn++;
  }
  drawing=0;vita2d_end_drawing();vita2d_wait_rendering_done();vita2d_set_clear_color(config.clear_color);shadow_valid=1;shadow_time=now;feature_stats.shadow_updates++;
 }

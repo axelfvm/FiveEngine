@@ -34,6 +34,30 @@ uma tentativa de destruir textura ainda retida é rejeitada. Alterações de
 material exigem criar uma nova descrição/recurso; não há setter de edição
 in-place na API pública.
 
+## Superfícies opacas rápidas
+
+Para geometria estática opaca em LDR, `five_opaque_draw` usa um fragment
+shader mais barato que o de `five_surface_draw`. Chame `five_opaque_prepare`
+uma vez durante load, fora de draw; a chamada é idempotente e os programas são
+liberados no shutdown do renderer.
+
+```c
+if (!five_opaque_prepare()) { /* use five_surface_draw */ }
+/* dentro de draw */
+five_opaque_draw(mesh, material, &model, &vp, FIVE_LAMBERT);
+```
+
+- `FIVE_FAST`: cor da textura, sem iluminação.
+- `FIVE_LAMBERT`: textura com sol e ambiente fixos no shader, independentes de
+  `five_lighting_set`.
+
+Os dois estilos ignoram tint, emissão, luzes locais, sombra e névoa; culling
+de dupla face e escrita de profundidade seguem o material. Aceitam apenas
+superfícies rígidas, com material opaco sem alpha_cutoff e sem cena HDR ativa.
+Skinning, água, materiais transparentes, alpha test, HDR, estilo inválido ou
+falta de `five_opaque_prepare` não desenham nada e incrementam o contador de
+erros de `five_render_features_stats`.
+
 ## Câmera e luz principal
 
 ```c
@@ -120,6 +144,37 @@ O mapa é RGBA8 com profundidade codificada em RG. shadow_bytes mede apenas
 sua cor; depth e memória de driver são adicionais. Há esperas GPU antes da
 reescrita e após o pass. Desative com `five_shadow_configure(NULL)`. Antes
 de descartar o mundo, desanexe com `five_shadow_scene(NULL,NULL)`.
+
+## Instancing de objetos rígidos
+
+Props repetidos (árvores, postes, caixas, carros parados) podem compartilhar um
+draw call. `five_instanced_create` monta uma malha com até
+`FIVE_INSTANCE_MAX` (64) cópias da superfície; cada cópia segue uma entrada da
+paleta, que recebe a transform de mundo da instância. O desenho usa o programa
+de GPU skinning, então não precisa de shader novo.
+
+```c
+FiveMesh crate = five_instanced_create(vertices, 24, indices, 36, FIVE_INSTANCE_MAX);
+FiveObject o = {.transform = t, .mesh = crate, .material = wood, .bounds = b};
+five_world_add(&world, &o); /* quantos objetos forem necessários */
+```
+
+No mundo, use a malha instanciada nos objetos como qualquer outra.
+`five_draw_submit` junta os opacos visíveis com a mesma malha e material em
+lotes de até 64, mesmo que não estejam adjacentes na lista. Transparentes só se
+juntam aos vizinhos consecutivos, preservando a ordem de longe para perto.
+Fora do mundo, `five_instanced_draw` recebe as transforms como `FiveBone`
+(3x4 por linhas).
+
+Limites: cópias × vértices e cópias × índices até 65535; normais usam o 3x3 da
+instância, exatas para rotação e escala uniforme. Cada draw pelo caminho de
+skinning reserva cerca de 3,3 KiB de uniforms; a arena de 256 KiB por quadro
+comporta cerca de 78 desses draws, somados aos de personagens com skinning.
+Sombras desenham cada instância separadamente, dentro de `max_casters`.
+
+No benchmark de escala no Vita3K, 1000 objetos (259 visíveis) passaram de
+259 para 44 draw calls e de cerca de 1930 para 655 µs por quadro. O ganho no
+Vita físico ainda precisa ser medido.
 
 ## Skinning na GPU
 

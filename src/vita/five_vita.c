@@ -16,7 +16,7 @@
 /* GPU resources never move while submitted. The low 8 bits encode slot+1. */
 enum {RESOURCE_CAPACITY=255};
 _Static_assert(RESOURCE_CAPACITY<=255,"resource index must fit nonzero handle byte");
-typedef struct {vita2d_color_vertex *vertices;uint16_t *indices;SceUID memory;unsigned count,bytes,generation,kind,bones;FiveWaterConfig water;} Mesh;
+typedef struct {vita2d_color_vertex *vertices;uint16_t *indices;SceUID memory;unsigned count,bytes,generation,kind,bones,instances;FiveWaterConfig water;} Mesh;
 typedef struct {vita2d_texture *texture;unsigned generation,references;} Texture;
 static Mesh meshes[RESOURCE_CAPACITY];
 static Texture textures[RESOURCE_CAPACITY];
@@ -51,7 +51,7 @@ FiveMesh five_mesh_create(const FiveVertex *v,unsigned count,const uint16_t *ind
     Mesh *m=meshes+s;m->vertices=vertices;
     m->indices=(uint16_t*)(vertices+count);
     memcpy(m->indices,indices,n*sizeof *indices);
-    m->memory=memory;m->count=n;m->bytes=aligned;m->kind=0;m->generation=generation(m->generation);
+    m->memory=memory;m->count=n;m->bytes=aligned;m->kind=0;m->instances=0;m->generation=generation(m->generation);
     stats.mesh_bytes+=aligned;return (m->generation<<8)|(s+1);
 }
 static void release_mesh(void *ptr,int id){

@@ -39,7 +39,7 @@ def effects_program():
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',type=Path,help='Authored JSON project with an application entry')
-    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district'],nargs='?',const='indexed')
+    parser.add_argument('--benchmark',choices=['indexed','batched','triple','terrain','city','district','scale'],nargs='?',const='indexed')
     parser.add_argument('--demo-stdin',action='store_true',help='Read a framed DEMO1 district from stdin')
     parser.add_argument('--effects',action='store_true')
     args=parser.parse_args()
@@ -77,6 +77,10 @@ def main():
         entry=ROOT/'examples/terrain.c'
         title='FiveEngine Terrain'
         package_assets={'terrain.bin':generate(OUT/'terrain.bin')}
+    elif args.benchmark=='scale':
+        entry=ROOT/'examples/scale.c'
+        title='FiveEngine Scale'
+        package_assets={}
     elif args.benchmark:
         entry=ROOT/'examples/benchmark.c'
         title='FiveEngine Benchmark'

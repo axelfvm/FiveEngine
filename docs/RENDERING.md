@@ -6,6 +6,17 @@ banks or mission assumptions. The library does not change Vita clocks. Tests
 use a disposable sandbox package, preserving the final package and canonical
 content outside this repository.
 
+## Fast opaque surfaces
+
+`five_opaque_prepare` registers two cheaper fragment programs; call it during
+load, outside draw (idempotent, released at renderer shutdown).
+`five_opaque_draw` then draws a rigid opaque LDR surface with `FIVE_FAST`
+(texture color only) or `FIVE_LAMBERT` (fixed sun/ambient in the shader,
+independent of `five_lighting_set`). Tint, emission, local lights, shadows and
+fog are ignored; culling and depth writes follow the material. Skinned or water
+meshes, transparent or alpha-tested materials, an active HDR scene, an invalid
+style or a missing prepare draw nothing and increment the feature error count.
+
 ## Local lights and climate
 
 `five_local_lights_set(lights, count)` accepts at most four lights. A zero
@@ -65,6 +76,17 @@ additional. Updating waits for previous readers before overwriting the map,
 and waits for the pass before sampling it. Disabling drains pending GPU work
 and frees the target. Reconfiguration temporarily holds old/new allocations
 so allocation failure can preserve the old configuration.
+
+## Rigid instancing
+
+`five_instanced_create` builds a mesh with up to `FIVE_INSTANCE_MAX` (64)
+replicas of a rigid surface; `five_instanced_draw` renders up to that many
+instances in one draw, each placed by an affine `FiveBone`. It reuses the GPU
+skinning program. `five_draw_submit` batches visible opaque objects sharing an
+instanced mesh and material across the list; transparent ones only merge with
+consecutive neighbours. Each skinning-path draw reserves about 3.3 KiB of the
+256 KiB per-frame uniform arena (about 78 draws). Shadows draw instances one by
+one. Normals are exact for rotations and uniform scale.
 
 ## GPU skinning
 

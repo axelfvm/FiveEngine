@@ -32,6 +32,12 @@ FiveMesh five_surface_from_memory(const void *data,size_t bytes){(void)data;(voi
 void five_mesh_destroy(FiveMesh mesh){(void)mesh;destroyed++;}
 void five_surface_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const FiveMat4 *vp){(void)t;(void)model;(void)vp;drawn[draw_count++]=m;}
 void five_skin_mesh_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const FiveMat4 *vp,const FiveBone *pose,unsigned bones){(void)pose;(void)bones;five_surface_draw(m,t,model,vp);}
+/* Meshes >=100 act as instanced meshes with three replicas. */
+static unsigned batch_mesh[16],batch_material[16],batch_count[16],batches;static float batch_x[16];
+unsigned five_mesh_instances(FiveMesh m){return m>=100?3:0;}
+void five_instanced_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *v,const FiveBone *b,unsigned n){(void)v;
+    if(batches<16){batch_mesh[batches]=m;batch_material[batches]=t;batch_count[batches]=n;batch_x[batches]=b[0].m[3];}
+    batches++;drawn[draw_count++]=m;}
 FiveStreamStats five_stream_stats(void){return (FiveStreamStats){.budget_bytes=65536};}
 FiveBlob five_stream_request_checked(const char *name,uint32_t offset,unsigned bytes,uint32_t crc){
     (void)name;(void)bytes;(void)crc;
@@ -132,6 +138,110 @@ static int test_city(FiveWorld *w){
     five_city_shutdown(&c);
     return 0;
 }
+/* Large worlds: handle range, exact culling parity, ordering, merge and rebase. */
+static unsigned lcg_state=12345;
+static float rnd(float lo,float hi){lcg_state=lcg_state*1664525u+1013904223u;return lo+(hi-lo)*((lcg_state>>8)/16777216.f);}
+static int ordered(const FiveWorld *w,const FiveDrawList *l){
+    for(unsigned i=1;i<l->count;i++){
+        unsigned a=l->order[i-1],b=l->order[i];float da=l->distance[i-1],db=l->distance[i];
+        const FiveObject *x=w->objects+a,*y=w->objects+b;
+        if(!x->transparent&&y->transparent)continue;
+        if(x->transparent&&!y->transparent)return 0;
+        if(!x->transparent&&w->order==FIVE_ORDER_STATE){
+            if(x->material!=y->material){if(x->material>y->material)return 0;continue;}
+            if(x->mesh!=y->mesh){if(x->mesh>y->mesh)return 0;continue;}
+        }
+        if(da!=db){if(x->transparent?da<db:da>db)return 0;continue;}
+        if(a>b)return 0;
+    }
+    return 1;
+}
+static FiveWorld big_world;
+static FiveDrawList big_serial,big_even,big_odd;
+static int test_scale(void){
+    FiveWorld *w=&big_world;five_world_init(w);
+    FiveObject o={.transform=five_identity(),.mesh=1,.material=1,.bounds={{-1,-1,-1},{1,1,1}}};
+    FiveEntity last=0;
+    for(unsigned i=0;i<FIVE_WORLD_CAPACITY;i++){last=five_world_add(w,&o);CHECK(last);}
+    CHECK(!five_world_add(w,&o)&&five_world_get(w,last)==w->objects+FIVE_WORLD_CAPACITY-1);
+    CHECK(five_world_remove(w,last)&&!five_world_get(w,last));
+    FiveEntity again=five_world_add(w,&o);CHECK(again&&again!=last&&five_world_get(w,again)==w->objects+FIVE_WORLD_CAPACITY-1);
+    CHECK(!five_world_set_order(w,(FiveDrawOrder)7)&&five_world_set_order(w,FIVE_ORDER_DISTANCE));
+    /* Random rotated/scaled objects around and behind a perspective camera. */
+    five_world_init(w);
+    FiveMat4 vp=five_multiply(five_perspective(1.1f,1.6f,.5f,400),five_look_at((FiveVec3){0,2,0},(FiveVec3){0,2,-10},(FiveVec3){0,1,0}));
+    unsigned n=600;
+    for(unsigned i=0;i<n;i++){
+        FiveMat4 t=five_multiply(five_translation((FiveVec3){rnd(-150,150),rnd(-10,10),rnd(-300,60)}),five_rotation_y(rnd(0,6.28f)));
+        float s=rnd(.2f,4);for(unsigned k=0;k<3;k++){t.m[k]*=s;t.m[k+8]*=s*.5f;}
+        FiveObject x={.transform=t,.mesh=1+i%7,.material=1+i%5,.bounds={{-1,0,-2},{1,rnd(.5f,6),2}},.transparent=i%9==0};
+        CHECK(five_world_add(w,&x));
+    }
+    unsigned visible=0;
+    for(unsigned i=0;i<n;i++){FiveMat4 clip=five_multiply(vp,w->objects[i].transform);visible+=five_bounds_visible(w->objects[i].bounds,&clip);}
+    CHECK(visible>20&&visible<n);
+    for(unsigned mode=0;mode<2;mode++){
+        CHECK(five_world_set_order(w,(FiveDrawOrder)mode));
+        CHECK(five_draw_prepare(&big_serial,w,&vp,(FiveVec3){0,2,0},NULL,0));
+        CHECK(big_serial.count==visible&&ordered(w,&big_serial));
+        big_even=big_odd=big_serial;
+        five_draw_partition(&big_even,0,2);five_draw_partition(&big_odd,1,2);five_draw_merge(&big_even,&big_odd);
+        CHECK(big_even.count==big_serial.count);
+        for(unsigned i=0;i<big_serial.count;i++)CHECK(big_even.order[i]==big_serial.order[i]);
+    }
+    /* State order groups opaque materials into contiguous runs. */
+    unsigned runs=0,last_material=0;
+    for(unsigned i=0;i<big_serial.count;i++){const FiveObject *x=w->objects+big_serial.order[i];if(x->transparent)break;if(x->material!=last_material){runs++;last_material=x->material;}}
+    CHECK(runs<=5);
+    /* Floating origin. */
+    FiveOrigin origin;CHECK(!five_origin_init(&origin,10,0)&&five_origin_init(&origin,1000,256));
+    FiveVec3 shift;CHECK(!five_origin_update(&origin,(FiveVec3){999,0,-999},&shift)&&shift.x==0);
+    CHECK(five_origin_update(&origin,(FiveVec3){1300,5,-20},&shift)&&shift.x==1280&&shift.y==0&&shift.z==0);
+    float before_x=w->objects[3].transform.m[12];
+    CHECK(five_world_rebase(w,shift)==n&&w->objects[3].transform.m[12]==before_x-1280);
+    for(unsigned i=0;i<40;i++)CHECK(five_origin_update(&origin,(FiveVec3){0,0,4096},&shift)&&shift.z==4096);
+    double abs[3];five_origin_absolute(&origin,(FiveVec3){.25f,0,1},abs);
+    CHECK(abs[0]==1280.25&&abs[2]==163841.0);
+    FiveVec3 local=five_origin_local(&origin,1280.5,0,163840.5);CHECK(local.x==.5f&&local.z==.5f);
+    CHECK(!five_world_rebase(w,(FiveVec3){NAN,0,0})&&w->objects[3].transform.m[12]==before_x-1280);
+    FiveTerrain terrain={.world=w};terrain.desc.origin=(FiveVec3){100,1,-50};
+    five_terrain_rebase(&terrain,(FiveVec3){256,0,-256});CHECK(terrain.desc.origin.x==-156&&terrain.desc.origin.z==206);
+    FiveCity city={.world=w};city.desc.origin=(FiveVec3){0,0,0};
+    five_city_rebase(&city,(FiveVec3){512,0,0});CHECK(city.desc.origin.x==-512);
+    return 0;
+}
+static int test_instancing(void){
+    FiveWorld *w=&big_world;five_world_init(w);FiveMat4 identity=five_identity();
+    /* Distance order: A A B A A A A C, A=(100,m1), B=(2,m1), C=(100,m2). */
+    const unsigned mesh[]={100,100,2,100,100,100,100,100},material[]={1,1,1,1,1,1,1,2};
+    for(unsigned i=0;i<8;i++){
+        FiveObject o={.transform=five_translation((FiveVec3){.05f*(i+1),0,0}),.mesh=mesh[i],.material=material[i],
+            .bounds={{-.01f,-.01f,-.01f},{.01f,.01f,.01f}}};
+        CHECK(five_world_add(w,&o));
+    }
+    /* Opaque A objects merge across B: batches of three, in list order. */
+    draw_count=batches=0;five_world_draw(w,&identity,(FiveVec3){0,0,0});
+    CHECK(batches==3&&draw_count==4&&drawn[1]==2);
+    CHECK(batch_count[0]==3&&batch_count[1]==3&&batch_count[2]==1&&batch_material[2]==2);
+    CHECK(batch_x[0]==.05f&&batch_x[1]==.25f&&batch_x[2]==.4f);
+    /* Transparent A objects only merge when consecutive. */
+    for(unsigned i=0;i<7;i++)w->objects[i].transparent=1;
+    draw_count=batches=0;five_world_draw(w,&identity,(FiveVec3){0,0,0});
+    CHECK(batch_mesh[0]==100&&batch_material[0]==2&&batches==4&&batch_count[1]==3&&batch_count[2]==1&&batch_count[3]==2);
+    CHECK(batch_x[1]==.35f&&batch_x[2]==.2f&&batch_x[3]==.1f&&drawn[3]==2);
+    for(unsigned i=0;i<7;i++)w->objects[i].transparent=0;
+    /* State order groups material 1: B, then A in runs of three, then C. */
+    CHECK(five_world_set_order(w,FIVE_ORDER_STATE));
+    draw_count=batches=0;five_world_draw(w,&identity,(FiveVec3){0,0,0});
+    CHECK(drawn[0]==2&&batches==3&&batch_count[0]==3&&batch_count[1]==3&&batch_count[2]==1&&batch_mesh[2]==100&&batch_material[2]==2);
+    CHECK(batch_x[0]==.05f&&batch_x[1]==.25f);
+    /* Skinned objects are never merged into a batch. */
+    FiveBone pose[1]={{{1,0,0,0,0,1,0,0,0,0,1,0}}};
+    w->objects[0].pose=pose;w->objects[0].bone_count=1;
+    draw_count=batches=0;five_world_draw(w,&identity,(FiveVec3){0,0,0});
+    CHECK(draw_count==5&&batches==3&&batch_count[0]==3&&batch_count[1]==2&&batch_x[0]==.1f);
+    return 0;
+}
 int test_systems(void){
     FiveWorld world;five_world_init(&world);FiveMat4 identity=five_identity();
     FiveObject object={.transform=identity,.mesh=1,.material=1,.bounds={{-.1f,-.1f,-.1f},{.1f,.1f,.1f}}};
@@ -192,5 +302,15 @@ int test_systems(void){
     five_world_stream_update(&stream,(FiveVec3){0},1);CHECK(stream.state[0].failed&&releases==3);
     five_world_stream_update(&stream,(FiveVec3){0},1);CHECK(requests==3);
     five_world_stream_shutdown(&stream);
+    /* Rebased cell streamer: the same absolute eye loads the same cell. */
+    cell.center=(FiveVec3){5000,0,0};cell.object.transform=five_translation(cell.center);
+    CHECK(five_world_stream_init(&stream,&world,&cell,1,4096));blob_state=FIVE_STREAM_READY;
+    five_world_stream_rebase(&stream,(FiveVec3){4096,0,0});
+    five_world_stream_update(&stream,(FiveVec3){0},1);CHECK(!stream.state[0].entity);
+    five_world_stream_update(&stream,(FiveVec3){904,0,0},1);
+    FiveObject *moved=five_world_get(&world,stream.state[0].entity);CHECK(moved&&moved->transform.m[12]==904);
+    five_world_stream_shutdown(&stream);
+    { int scale=test_scale();if(scale)return scale; }
+    { int inst=test_instancing();if(inst)return inst; }
     int status=test_terrain(&world);return status?status:test_city(&world);
 }

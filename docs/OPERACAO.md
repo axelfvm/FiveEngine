@@ -11,7 +11,7 @@ o orçamento de um mundo grande.
 
 | Recurso | Limite/memória atual | Como controlar o custo |
 | --- | --- | --- |
-| Malhas/texturas/materiais | 64 slots de cada tipo | Compartilhar recursos e descarregar os que não serão usados |
+| Malhas/texturas/materiais | 255 slots de cada tipo | Compartilhar recursos e descarregar os que não serão usados |
 | Malhas indexadas | Colorido 16, superfície 32, skinning 52 bytes por vértice e mais 2 por índice | Reduzir índices/partes e usar LOD |
 | Buffers de malha | Arredondados para 4096 bytes por alocação | Evitar milhares de malhas mínimas |
 | Arenas transitórias | Duas de 2 MiB | Limitar geometria dinâmica e tratar falhas de capacidade |
@@ -25,7 +25,7 @@ o orçamento de um mundo grande.
 | Água | Grid até 64x64 células, quatro ondas | Diminuir grid, ondas e cobertura transparente da tela |
 | Debug | Pool de rede de 512 KiB, worker e snapshots | Habilitar só quando útil; coletar logs sem acumular indefinidamente |
 
-Slots limitados não significam memória total pequena. Por exemplo, 64 texturas
+Slots limitados não significam memória total pequena. Por exemplo, 255 texturas
 grandes podem ultrapassar a memória disponível muito antes de preencher os
 slots. mesh_bytes também não inclui texturas, alvos, heap da aplicação, áudio
 nem todas as estruturas do driver.
@@ -228,6 +228,31 @@ O comparativo em `build/benchmark-sync-batched.json` verifica os hashes dos
 dois binários, modo efetivo, contagem de esperas por quadro, chamadas,
 triângulos, erros e imagens. Uma espera registrada significa uma reutilização
 de arena protegida. Não é um contador de imagens exibidas fisicamente.
+
+### Escala do mundo
+
+O exemplo procedural `examples/scale.c` mede o mesmo giro de câmera com 256,
+512 e 1000 objetos, cada um nos modos `FIVE_ORDER_DISTANCE` e
+`FIVE_ORDER_STATE`, com malhas individuais e instanciadas, sempre com o draw
+worker: 12 fases de 5 s,
+com 0,5 s de aquecimento. Cerca de um quarto dos objetos fica visível e 10%
+são transparentes. Não usa conteúdo externo.
+
+```powershell
+python -B tools/build.py --benchmark scale
+python -B tools/smoke_vita3k.py --benchmark scale --exe $exe --firmware $firmware
+python -B tools/clean_validation.py
+```
+
+O app grava uma linha por fase em `ux0:data/fiveengine/scale.jsonl`. O smoke
+valida as 12 fases, a ausência de erros e o mesmo conjunto visível entre modos,
+e grava `build/benchmark-scale-immediate.json` e
+`build/benchmark-scale-summary.md`. Colunas: preparo na thread principal
+(`prep_us`; com worker, só o início do job), espera pelo worker (`wait_us`),
+submissão dos desenhos (`submit_us`), tempo de quadro, objetos visíveis, draw
+calls efetivos e trocas consecutivas de material na lista enviada. Resultados do
+emulador não substituem medição no Vita físico, principalmente para o custo de
+troca de estado na GPU.
 Depois da última rodada, quando tiver usado o auxiliar, execute
 `python -B tools/link_mcp.py $ninjaBuild --clean` com o emulador fechado.
 

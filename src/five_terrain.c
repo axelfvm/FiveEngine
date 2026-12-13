@@ -233,3 +233,7 @@ void five_terrain_update(FiveTerrain *t,FiveVec3 eye){
     }
     latest=t->stats;
 }
+void five_terrain_rebase(FiveTerrain *t,FiveVec3 shift){
+    if(!t||!t->world||!finite3(shift))return;
+    t->desc.origin.x-=shift.x;t->desc.origin.y-=shift.y;t->desc.origin.z-=shift.z;
+}

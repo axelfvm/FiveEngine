@@ -53,6 +53,8 @@ typedef struct {
 int five_city_init(FiveCity *city,FiveWorld *world,const FiveCityDesc *desc);
 void five_city_update(FiveCity *city,FiveVec3 focus);
 void five_city_shutdown(FiveCity *city);
+/* Floating origin: shifts the page origin. Pages move with five_world_rebase. */
+void five_city_rebase(FiveCity *city,FiveVec3 shift);
 FiveCityStats five_city_stats(void);
 /* A failed step (including missing destination pages) leaves the body intact. */
 int five_city_step(FiveCity *city,FiveCharacter *body,FiveVec3 move,float dt,float gravity);

@@ -289,3 +289,7 @@ int five_city_step(FiveCity *c,FiveCharacter *body,FiveVec3 move,float dt,float 
     c->stats.steps++;*body=b;
     return 1;
 }
+void five_city_rebase(FiveCity *c,FiveVec3 shift){
+    if(!c||!c->world||!finite3(shift))return;
+    c->desc.origin.x-=shift.x;c->desc.origin.y-=shift.y;c->desc.origin.z-=shift.z;
+}

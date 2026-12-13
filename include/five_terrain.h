@@ -51,6 +51,8 @@ typedef struct {
 int five_terrain_init(FiveTerrain *t,FiveWorld *w,const FiveTerrainDesc *desc);
 void five_terrain_update(FiveTerrain *t,FiveVec3 eye);
 void five_terrain_shutdown(FiveTerrain *t);
+/* Floating origin: shifts the grid origin. Tiles move with five_world_rebase. */
+void five_terrain_rebase(FiveTerrain *t,FiveVec3 shift);
 int five_terrain_ground(FiveTerrain *t,float x,float z,float *height,FiveVec3 *normal);
 int five_terrain_step(FiveTerrain *t,FiveCharacter *body,FiveVec3 move,float dt,float gravity,float step);
 FiveTerrainStats five_terrain_stats(void);

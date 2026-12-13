@@ -132,6 +132,8 @@ int five_bundle_stream_support(const FiveBundleStream *s,float x,float z,float c
                                float *height,unsigned *face,unsigned *material);
 void five_bundle_stream_retry(FiveBundleStream *s);
 void five_bundle_stream_shutdown(FiveBundleStream *s);
+/* Floating origin: shifts the grid origin and camera. Parts move with five_world_rebase. */
+void five_bundle_stream_rebase(FiveBundleStream *s,FiveVec3 shift);
 /* Vita only. Synchronous, for use outside the draw loop. */
 int five_bundle_read(const FiveBundleFile *file,void *buffer,size_t capacity);
 int five_bundle_load(FiveBundle *out,char *buffer,size_t bytes,const char *format,

@@ -86,6 +86,20 @@ typedef struct {FiveVec3 center;float width,depth;unsigned columns,rows,wave_cou
 int five_water_sample(const FiveWaterConfig *config,float seconds,float x,float z,float *height,FiveVec3 *normal);
 FiveMesh five_water_create(const FiveWaterConfig *config);
 void five_water_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *view_projection,float seconds);
+/* Rigid instancing. Builds one GPU mesh with `copies` (1..FIVE_INSTANCE_MAX)
+ * replicas of a static surface; copies*vertices and copies*indices must stay
+ * within 65535. One draw renders `count` <= copies instances, each placed by
+ * an affine FiveBone (row-major 3x4) world transform. Uses the GPU skinning
+ * program: per-instance normals use the instance 3x3, exact for rotations and
+ * uniform scale. five_draw_submit batches consecutive world objects that
+ * share an instanced mesh and material (FIVE_ORDER_STATE groups them). */
+enum {FIVE_INSTANCE_MAX=64};
+FiveMesh five_instanced_create(const FiveSurfaceVertex *vertices,unsigned count,const uint16_t *indices,unsigned index_count,unsigned copies);
+void five_instanced_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *view_projection,const FiveBone *transforms,unsigned count);
+/* Replica capacity of an instanced mesh, 0 for any other mesh or handle. */
+unsigned five_mesh_instances(FiveMesh mesh);
+/* Moves the grid center used by five_water_draw, e.g. after a rebase. */
+int five_water_move(FiveMesh mesh,FiveVec3 center);
 typedef struct {float hour;FiveLighting lighting;float fog[3],fog_density,wind_x,wind_z,rain,temperature,exposure_bias;} FiveClimateKey;
 typedef struct {FiveClimateKey from,to,current;float elapsed,duration;} FiveClimateTransition;
 int five_climate_sample(const FiveClimateKey *keys,unsigned count,float hour,FiveClimateKey *out);
@@ -116,14 +130,38 @@ int five_debug_start(unsigned port,const char *log_directory);
 void five_debug_shutdown(void);
 
 /* Scene instances are caller-owned and bounded; zero ids are invalid. */
-enum {FIVE_WORLD_CAPACITY=256};
+/* Objects per world. Override with -DFIVE_WORLD_CAPACITY=N (1..2047) for the
+ * library and every application that shares FiveWorld. */
+#ifndef FIVE_WORLD_CAPACITY
+#define FIVE_WORLD_CAPACITY 1024
+#endif
 typedef uint32_t FiveEntity;
 typedef struct {FiveMat4 transform;FiveMesh mesh;FiveMaterial material;FiveBounds bounds;float lod_distance;unsigned generation,live,transparent,no_shadow;const FiveBone *pose;unsigned bone_count;} FiveObject;
-typedef struct FiveWorldTag {FiveObject objects[FIVE_WORLD_CAPACITY];} FiveWorld;
+/* DISTANCE: opaque near-first. STATE: opaque grouped by material, then mesh,
+ * then distance, reducing GPU state changes on tile-based hardware.
+ * Transparent objects are always drawn last, far-first. */
+typedef enum {FIVE_ORDER_DISTANCE=0,FIVE_ORDER_STATE=1} FiveDrawOrder;
+typedef struct FiveWorldTag {FiveObject objects[FIVE_WORLD_CAPACITY];unsigned order;} FiveWorld;
 void five_world_init(FiveWorld *world);
 FiveEntity five_world_add(FiveWorld *world,const FiveObject *object);
 int five_world_remove(FiveWorld *world,FiveEntity entity);
 FiveObject *five_world_get(FiveWorld *world,FiveEntity entity);
+int five_world_set_order(FiveWorld *world,FiveDrawOrder order);
+/* Floating origin. Positions stay small floats around the camera; the
+ * accumulated absolute offset is kept in double precision. */
+typedef struct {double x,y,z;float threshold,snap;} FiveOrigin;
+/* threshold: distance from the local origin that triggers a shift.
+ * snap: shift granularity; a power of two keeps the subtraction exact. */
+int five_origin_init(FiveOrigin *origin,float threshold,float snap);
+/* Returns 1 and writes a nonzero shift when focus left the threshold. Apply
+ * the same shift with five_world_rebase and each streamer's rebase, and
+ * subtract it from caller-owned positions (camera, bodies, lights). */
+int five_origin_update(FiveOrigin *origin,FiveVec3 focus,FiveVec3 *shift);
+FiveVec3 five_origin_local(const FiveOrigin *origin,double x,double y,double z);
+void five_origin_absolute(const FiveOrigin *origin,FiveVec3 local,double out[3]);
+/* Subtracts shift from every live object translation. Returns moved objects.
+ * Call outside draw and outside a draw-worker job. */
+unsigned five_world_rebase(FiveWorld *world,FiveVec3 shift);
 /* Occluders must be entirely inside solid opaque geometry in world space.
  * The camera must be perspective. Do not mutate the world or blockers
  * between begin and submit. One outstanding job per worker. */
@@ -151,10 +189,13 @@ void five_world_draw(FiveWorld *world,const FiveMat4 *view_projection,FiveVec3 e
 enum {FIVE_CELL_CAPACITY=32};
 typedef struct {const char *name;uint32_t offset;unsigned bytes;FiveVec3 center;float load_distance,unload_distance;FiveObject object;} FiveCellDesc;
 typedef struct {FiveBlob blob;FiveMesh mesh;FiveEntity entity;unsigned gpu_bytes,failed;} FiveCellState;
-typedef struct {FiveWorld *world;const FiveCellDesc *cells;unsigned count,gpu_budget,gpu_used;FiveCellState state[FIVE_CELL_CAPACITY];} FiveWorldStream;
+typedef struct {FiveWorld *world;const FiveCellDesc *cells;unsigned count,gpu_budget,gpu_used;FiveCellState state[FIVE_CELL_CAPACITY];FiveVec3 offset;} FiveWorldStream;
 int five_world_stream_init(FiveWorldStream *stream,FiveWorld *world,const FiveCellDesc *cells,unsigned count,unsigned gpu_budget);
 void five_world_stream_update(FiveWorldStream *stream,FiveVec3 eye,unsigned uploads_per_update);
 void five_world_stream_shutdown(FiveWorldStream *stream);
+/* Floating origin: cell centers and new objects are shifted by the accumulated
+ * offset. Loaded objects move with five_world_rebase. */
+void five_world_stream_rebase(FiveWorldStream *stream,FiveVec3 shift);
 
 /* Reusable, deterministic CPU helpers. No resource allocation per update. */
 typedef struct {FiveVec3 position,velocity;float radius,height;int grounded;} FiveCharacter;

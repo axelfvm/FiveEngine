@@ -83,12 +83,18 @@ orçamento de memória das texturas.
 | `five_surface_from_memory` | Decodifica buffer F5M1 completo e alinhado a quatro bytes |
 | `five_surface_load` | Loader síncrono F5M1, nome relativo, até 3 MiB de arquivo |
 | `five_surface_draw` | Desenha superfície com material, model e view_projection separados |
+| `five_opaque_prepare` | Fora de draw, registra os programas opacos rápidos; idempotente, retorna 1 em sucesso e 0 em falha |
+| `five_opaque_draw` | Desenha superfície rígida opaca sem HDR, com FIVE_FAST (só textura) ou FIVE_LAMBERT (sol fixo); ignora tint, emissão, luzes, sombra e névoa |
 | `five_lighting_set` | Copia iluminação ambiente/direcional, normaliza direção não nula |
 | `five_local_lights_set` | Copia até quatro pontos/spots; NULL,0 desabilita; falha preserva a seleção anterior |
 | `five_skin_mesh_create` | Cria bind mesh de FiveGpuSkinVertex com paleta declarada de 1..64 ossos |
 | `five_skin_mesh_draw` | Desenha bind mesh com paleta FiveBone cujo total corresponde à criação |
+| `five_instanced_create` | Cria malha com 1..64 cópias de uma superfície rígida; cópias × vértices e × índices até 65535 |
+| `five_instanced_draw` | Desenha 1..cópias instâncias num draw call, cada uma posicionada por um FiveBone afim |
+| `five_mesh_instances` | Capacidade de cópias de uma malha instanciada; 0 para outras malhas ou handle inválido |
 | `five_water_create` | Cria grid residente de FiveWaterConfig, até 64x64 células e quatro ondas |
 | `five_water_draw` | Desenha água com model derivado de center e tempo em ±100000 s |
+| `five_water_move` | Troca o center de uma água válida, por exemplo após rebase; 0 para handle ou posição inválidos |
 | `five_water_sample` | Consulta CPU da mesma fórmula de ondas; escreve altura e normal em ponteiros obrigatórios |
 | `five_climate_sample` | Amostra até 64 chaves válidas/ordenadas, com ciclo de 24 horas |
 | `five_climate_blend` | Mistura duas chaves com peso finito em 0..1; normaliza direção da luz |
@@ -129,6 +135,8 @@ As unidades, curvas, limites e exemplos estão em [Renderização](RENDERIZACAO.
 | `five_world_stream_init` | Inicializa controlador novo/encerrado com mundo/descrições emprestados, 1..32 células e orçamento GPU >=4096 |
 | `five_world_stream_update` | Decide distância, descarrega, requisita e promove até uploads_per_update, limitado a quatro |
 | `five_world_stream_shutdown` | Remove entidades das células, destrói suas malhas, libera blobs e zera controlador |
+| `five_world_stream_rebase` | Acumula o deslocamento aplicado aos centros e às novas instâncias das células |
+| `five_terrain_rebase` / `five_city_rebase` / `five_bundle_stream_rebase` | Deslocam a origem interna do streamer; as instâncias se movem com five_world_rebase |
 
 FiveStreamState: INVALID, QUEUED, READING, READY ou FAILED, prefixados por
 FIVE_STREAM_. FiveStreamStats.reads conta tentativas de fread por bloco,
@@ -167,6 +175,11 @@ falhas da chamada de saída; não é medição independente de underrun físico.
 | `five_world_init` | Zera mundo novo; não libera recursos de mundo anterior |
 | `five_world_add` | Copia objeto para slot livre e retorna entidade com geração |
 | `five_world_get` | Ponteiro para objeto vivo e geração correspondente, ou NULL |
+| `five_world_set_order` | FIVE_ORDER_DISTANCE (padrão) ou FIVE_ORDER_STATE para opacos; 0 para valor inválido |
+| `five_world_rebase` | Subtrai shift finito da translação de todos os objetos vivos; retorna quantos moveu |
+| `five_origin_init` | Configura limite e passo da origem flutuante; passo >0 e limite >= passo/2 |
+| `five_origin_update` | Retorna 1 e escreve shift quando o foco passa do limite; acumula a origem em double |
+| `five_origin_local` / `five_origin_absolute` | Convertem entre posição absoluta em double e posição local float |
 | `five_world_remove` | Marca instância como removida; 1 se válida, 0 caso contrário; não destrói recursos |
 | `five_world_draw` | Filtra distância/frustum, ordena e desenha instâncias; pose não NULL seleciona GPU skinning |
 | `five_bounds_visible` | Testa AABB contra as seis faces derivadas de uma matriz clip |

@@ -299,3 +299,8 @@ unsigned five_bundle_stream_predict(FiveBundleStream *s,FiveVec3 focus,FiveVec3 
     if(s->predicted_count)s->predicted_cell=key+1;
     return s->predicted_count;
 }
+void five_bundle_stream_rebase(FiveBundleStream *s,FiveVec3 shift){
+    if(!s||!s->world||!isfinite(shift.x)||!isfinite(shift.y)||!isfinite(shift.z))return;
+    s->grid.origin.x-=shift.x;s->grid.origin.y-=shift.y;s->grid.origin.z-=shift.z;
+    s->eye.x-=shift.x;s->eye.y-=shift.y;s->eye.z-=shift.z;
+}

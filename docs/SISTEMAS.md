@@ -154,15 +154,61 @@ descarregamento. Ao tentar novamente, a política do cache de blobs continua
 valendo: um FAILED ainda em cache pode manter o erro. Shutdown remove as
 instâncias, destrói suas malhas e libera blobs; não destrói os materiais.
 
+## Mapas grandes e origem flutuante
+
+Coordenadas `float` perdem precisão longe da origem: perto de 8 km o passo já
+é de cerca de 1 mm, e vértices e câmera começam a tremer. A origem flutuante
+mantém tudo perto de zero e guarda o deslocamento acumulado em `double`.
+
+```c
+FiveOrigin origin;
+five_origin_init(&origin, 1024, 256); /* limite, passo (potência de dois) */
+/* No update, fora de draw e de um job do draw worker: */
+FiveVec3 shift;
+if (five_origin_update(&origin, player.position, &shift)) {
+    five_world_rebase(&world, shift);
+    five_terrain_rebase(&terrain, shift);
+    five_city_rebase(&city, shift);
+    five_bundle_stream_rebase(&bundle, shift);
+    five_world_stream_rebase(&cells, shift);
+    five_water_move(lake, novo_centro);
+    /* Subtraia shift da câmera, corpos, luzes e outras posições da aplicação. */
+}
+```
+
+O deslocamento é arredondado ao passo, por eixo, só quando a posição passa do
+limite. Com passo em potência de dois, as subtrações ficam exatas na escala
+usual. `five_origin_absolute` e `five_origin_local` convertem entre a posição
+local e a absoluta em `double`, para salvar jogo, rede e scripts.
+
+O rebase do mundo move todos os objetos vivos, inclusive os criados pelos
+streamers; o rebase de cada streamer só ajusta sua origem interna. Descrições
+de células continuam em coordenadas absolutas: o controlador guarda o
+deslocamento e o aplica a novas instâncias. Dados de página (colisão do bundle
+e da cidade, alturas do terreno) são relativos à página e não mudam.
+
 ## Cena, culling e LOD
 
-`FiveWorld` armazena até 256 objetos. add copia o objeto e devolve um
-`FiveEntity`. get valida a geração; remove só remove a instância. Remover uma
-instância não destrói a malha/material compartilhados.
+`FiveWorld` armazena `FIVE_WORLD_CAPACITY` objetos: 1024 por padrão,
+configurável de 1 a 2047 com `-DFIVE_WORLD_CAPACITY=N`, aplicado igualmente à
+biblioteca e à aplicação. Cada objeto ocupa cerca de 128 bytes; um mundo de
+1024 objetos usa cerca de 128 KiB, e cada `FiveDrawList` cerca de 8 KiB.
+add copia o objeto e devolve um `FiveEntity` (geração nos 21 bits altos,
+slot nos 11 baixos). get valida a geração; remove só remove a instância.
+Remover uma instância não destrói a malha/material compartilhados.
 
-Bounds são locais à malha. Culling combina view_projection com transform.
-Objetos opacos são ordenados aproximadamente de perto para longe; transparentes,
-de longe para perto. É ordenação por distância da origem transformada do objeto,
+Bounds são locais à malha. O culling primeiro testa uma esfera envolvente em
+espaço de mundo contra os planos normalizados do frustum: objetos totalmente
+fora são descartados e totalmente dentro são aceitos sem o teste exato. Só os
+que cruzam um plano usam o teste exato da caixa, então o resultado é idêntico
+ao teste exato. A lista é ordenada por heapsort (O(n log n), sem memória extra)
+e as partições do draw worker são mescladas em tempo linear.
+
+`five_world_set_order` escolhe a ordem dos opacos. `FIVE_ORDER_DISTANCE`
+(padrão) desenha de perto para longe. `FIVE_ORDER_STATE` agrupa por material,
+depois malha, depois distância, reduzindo trocas de estado; na GPU tile-based
+do Vita a remoção de superfícies ocultas não depende da ordem dos opacos.
+Transparentes sempre vêm por último, de longe para perto. É ordenação por distância da origem transformada do objeto,
 não classificação exata de cada triângulo. `transparent` deve acompanhar o
 material. `lod_distance` é um corte máximo de distância, não seleção de malha.
 

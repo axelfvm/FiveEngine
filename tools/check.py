@@ -26,7 +26,7 @@ def main():
         if typ==1 and memsz:arm.mem_write(vaddr,data[offset:offset+filesz])
     arm.reg_write(UC_ARM_REG_C1_C0_2,0xf<<20);arm.reg_write(UC_ARM_REG_FPEXC,0x40000000)
     arm.reg_write(UC_ARM_REG_SP,0x1000000);arm.reg_write(UC_ARM_REG_LR,0x10f0000)
-    arm.emu_start(struct.unpack_from('<I',data,24)[0],0x10f0000,count=12000000)
+    arm.emu_start(struct.unpack_from('<I',data,24)[0],0x10f0000,count=80000000)
     assert arm.reg_read(UC_ARM_REG_PC)==0x10f0000,f'ARM instruction limit reached PC={arm.reg_read(UC_ARM_REG_PC):x}'
     code=arm.reg_read(UC_ARM_REG_R0);assert code==0,f'Core assertion failed at line {code}'
     print('PASS: ARM math, input, paths, skinning/reference normals, GPU arena fences, terrain support and bounded LOD streaming, region CRC, shared atlas, bridge and tunnel collision, culling, handles, LOD, collision, particles, clips, navigation, audio mixing, water derivatives and climate wrap/transitions; independent source audit')
