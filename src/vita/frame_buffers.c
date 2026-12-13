@@ -16,9 +16,6 @@ static FrameBufferStats stats;
 static unsigned current,next_slot,serial,armed,failed;
 static int allocated;
 static SceUID arena_id=-1,uniform_id=-1;
-#ifndef FIVE_UNIFORM_BYTES
-#define FIVE_UNIFORM_BYTES (256u*1024)
-#endif
 #define UNIFORM_BYTES FIVE_UNIFORM_BYTES
 _Static_assert(UNIFORM_BYTES > FIVE_INDEX_BYTES && UNIFORM_BYTES % 4096 == 0,"uniform budget");
 static unsigned char *uniform_base;

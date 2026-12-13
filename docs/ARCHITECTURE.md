@@ -65,7 +65,7 @@ the last submitted slot (128 entries per slot). Saturation, serial fallback
 and HDR shutdown drain GPU readers before freeing memory. Texture destruction fails while retained by a material.
 
 Transient storage uses two 2 MiB arenas with per-slot fragment notifications
-and two lazy 256 KiB uniform arenas. Reuse waits for that slot's completion.
+and two lazy 512 KiB uniform arenas (`FIVE_UNIFORM_BYTES`). Reuse waits for that slot's completion.
 The serial fallback drains outstanding work. Overflow reports failure rather
 than overwriting submitted memory. No automatic CPU/GPU clock change is made.
 

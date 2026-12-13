@@ -27,6 +27,21 @@ static struct {FiveMat4 model,vp;void *buffer;} last_transform;
 typedef struct {SceGxmPrecomputedVertexState state;SceGxmPrecomputedDraw draw;unsigned char ready;} Prepared;
 static const Prepared *active_prepared;
 static const FiveDrawList *prepared_list;static int prepared_jobs;
+/* Within one draw list, GXM state that did not change since the previous
+ * draw is not sent again, and defaults are restored once at the end. */
+static struct {int on,cull,write,depth,precomputed;const void *vertex,*fragment,*uniforms,*tex[3];} batch;
+static void batch_begin(void){memset(&batch,0,sizeof batch);batch.on=1;batch.cull=batch.write=-1;}
+static void batch_restore(SceGxmContext *ctx){
+ if(batch.precomputed)sceGxmSetPrecomputedVertexState(ctx,NULL);
+ sceGxmSetCullMode(ctx,SCE_GXM_CULL_NONE);sceGxmSetFrontDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);sceGxmSetBackDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);
+ sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);
+}
+static void batch_end(void){if(batch.on){batch_restore(vita2d_get_context());memset(&batch,0,sizeof batch);}}
+static int set_fragment_texture(SceGxmContext *ctx,unsigned unit,const SceGxmTexture *texture){
+ if(batch.on&&batch.tex[unit]==texture)return 0;
+ if(batch.on)batch.tex[unit]=texture;
+ return sceGxmSetFragmentTexture(ctx,unit,texture);
+}
 static void begin_surface_pass(void){
  memset(fragment_cache,0,sizeof fragment_cache);
  last_transform.buffer=NULL;prepared_list=NULL;
@@ -360,7 +375,8 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  void *vu=pre?NULL:reuse_model?last_transform.buffer:frame_uniforms_allocate(sceGxmProgramGetDefaultUniformBufferSize(v));
  void *fu=*cached?*cached:frame_uniforms_allocate(sceGxmProgramGetDefaultUniformBufferSize(f));
  const uint16_t *indices=m->indices;if((!vu&&!pre)||!fu||!indices){feature_error();return;}
- int rc=0;if(!pre)rc|=sceGxmSetVertexDefaultUniformBuffer(ctx,vu);rc|=sceGxmSetFragmentDefaultUniformBuffer(ctx,fu);
+ int rc=0;if(!pre)rc|=sceGxmSetVertexDefaultUniformBuffer(ctx,vu);
+ if(!batch.on||batch.uniforms!=fu){rc|=sceGxmSetFragmentDefaultUniformBuffer(ctx,fu);if(batch.on)batch.uniforms=fu;}
  if(pre){}
  else if(reuse_model)stats.matrix_hits++;
  else {
@@ -405,27 +421,35 @@ static void surface_submit_range(FiveMesh mesh,FiveMaterial material,const FiveM
  }
  if(!depth){
 #ifdef FIVE_DISTRICT_EFFECTS
-  rc|=sceGxmSetFragmentTexture(ctx,2,district_detail?&textures[slot(district_detail)].texture->gxm_tex:&surface_white->gxm_tex);
+  rc|=set_fragment_texture(ctx,2,district_detail?&textures[slot(district_detail)].texture->gxm_tex:&surface_white->gxm_tex);
 #endif
-  rc|=sceGxmSetFragmentTexture(ctx,1,shadow_valid?&shadow_target->gxm_tex:&surface_white->gxm_tex);
+  rc|=set_fragment_texture(ctx,1,shadow_valid?&shadow_target->gxm_tex:&surface_white->gxm_tex);
  }
  vita2d_texture *texture=mat->value.texture?textures[slot(mat->value.texture)].texture:surface_white;
- sceGxmSetVertexProgram(ctx,m->kind==4?compact_program:s->vertex);SceGxmFragmentProgram *program=s->fragments[variant];
+ SceGxmVertexProgram *vertex_program=m->kind==4?compact_program:s->vertex;
+ if(!batch.on||batch.vertex!=vertex_program){sceGxmSetVertexProgram(ctx,vertex_program);if(batch.on)batch.vertex=vertex_program;}
+ SceGxmFragmentProgram *program=s->fragments[variant];
  if(basic){program=s->basic[variant>>1];feature_stats.basic_draws++;}
  else if(!mat->value.transparent&&!(mat->value.alpha_cutoff>0)&&s->solid[variant>>1]){program=s->solid[variant>>1];feature_stats.solid_draws++;}
- sceGxmSetFragmentProgram(ctx,style?opaque_programs[style-1]:depth?s->shadow:program);
- rc|=sceGxmSetFragmentTexture(ctx,0,&texture->gxm_tex);if(!pre)rc|=sceGxmSetVertexStream(ctx,0,m->vertices);
- sceGxmSetCullMode(ctx,mat->value.double_sided?SCE_GXM_CULL_NONE:SCE_GXM_CULL_CW);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
+ SceGxmFragmentProgram *fragment_program=style?opaque_programs[style-1]:depth?s->shadow:program;
+ if(!batch.on||batch.fragment!=fragment_program){sceGxmSetFragmentProgram(ctx,fragment_program);if(batch.on)batch.fragment=fragment_program;}
+ rc|=set_fragment_texture(ctx,0,&texture->gxm_tex);if(!pre)rc|=sceGxmSetVertexStream(ctx,0,m->vertices);
+ int cull=mat->value.double_sided?SCE_GXM_CULL_NONE:SCE_GXM_CULL_CW;
+ if(!batch.on||batch.cull!=cull){sceGxmSetCullMode(ctx,cull);if(batch.on)batch.cull=cull;}
+ if(!batch.on||!batch.depth){sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);if(batch.on)batch.depth=1;}
  SceGxmDepthWriteMode write=mat->value.transparent&&!depth?SCE_GXM_DEPTH_WRITE_DISABLED:SCE_GXM_DEPTH_WRITE_ENABLED;
- sceGxmSetFrontDepthWriteEnable(ctx,write);sceGxmSetBackDepthWriteEnable(ctx,write);
+ if(!batch.on||batch.write!=(int)write){sceGxmSetFrontDepthWriteEnable(ctx,write);sceGxmSetBackDepthWriteEnable(ctx,write);if(batch.on)batch.write=(int)write;}
  int failed;
  if(pre){
   sceGxmSetPrecomputedVertexState(ctx,&pre->state);
   failed=rc<0||sceGxmDrawPrecomputed(ctx,&pre->draw)<0;
-  sceGxmSetPrecomputedVertexState(ctx,NULL);
+  if(batch.on)batch.precomputed=1;else sceGxmSetPrecomputedVertexState(ctx,NULL);
   if(!failed)feature_stats.prepared_draws++;
- }else failed=rc<0||sceGxmDraw(ctx,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,indices+3*first,3*triangles)<0;
- sceGxmSetCullMode(ctx,SCE_GXM_CULL_NONE);sceGxmSetFrontDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);sceGxmSetBackDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);
+ }else{
+  if(batch.precomputed){sceGxmSetPrecomputedVertexState(ctx,NULL);batch.precomputed=0;}
+  failed=rc<0||sceGxmDraw(ctx,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,indices+3*first,3*triangles)<0;
+ }
+ if(!batch.on)batch_restore(ctx);
  if(failed){feature_error();return;}
  if(depth)feature_stats.shadow_draws++;else{stats.draw_calls++;stats.triangles+=triangles;if(skin)feature_stats.skin_draws++;if(m->kind==3)feature_stats.water_draws++;}
 }

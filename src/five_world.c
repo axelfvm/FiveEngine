@@ -245,6 +245,7 @@ void five_draw_submit(const FiveDrawList *l){
         }
         five_instanced_draw(o->mesh,o->material,&l->vp,batch,n);
     }
+    five_render_list_end();
 }
 void five_world_draw(FiveWorld *w,const FiveMat4 *vp,FiveVec3 eye){
     FiveDrawList list;

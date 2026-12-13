@@ -6,7 +6,8 @@
  * order. Only memory is written by jobs; GXM context calls stay here.
  * Eligible: rigid surface and compact meshes without pose. Others, and any
  * object beyond the memory cap, take the regular path. */
-enum {PREPARE_MIN=16,PREPARE_BYTES=128u*1024};
+/* Up to half of the per-slot uniform arena. */
+enum {PREPARE_MIN=16,PREPARE_BYTES=FIVE_UNIFORM_BYTES/2};
 static Prepared prepared[FIVE_WORLD_CAPACITY];
 static unsigned prepared_positions[FIVE_WORLD_CAPACITY];
 static struct {const FiveDrawList *list;unsigned char *memory;unsigned block,uniform,vertex,count;} prep;
@@ -37,6 +38,7 @@ static void prepare_job(void *data,unsigned index){
 }
 int five_render_prepare_list(const FiveDrawList *l){
  prepared_list=NULL;
+ if(drawing)batch_begin();
  if(!drawing||!l||!l->world||!programs[0].vertex||l->count<PREPARE_MIN)return 0;
  unsigned n=0;
  for(unsigned p=0;p<l->count;p++){
@@ -65,6 +67,7 @@ int five_render_prepare_list(const FiveDrawList *l){
  else prepare_range(0,n);
  prepared_list=l;return (int)n;
 }
+void five_render_list_end(void){if(drawing)batch_end();}
 int five_render_draw_prepared(const FiveDrawList *l,unsigned position){
  if(!l||l!=prepared_list||position>=l->count||!prepared[position].ready)return 0;
  const FiveObject *o=l->world->objects+l->order[position];

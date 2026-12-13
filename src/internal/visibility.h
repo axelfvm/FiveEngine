@@ -6,3 +6,5 @@ void five_draw_merge(FiveDrawList *list,const FiveDrawList *other);
  * per list position. Both return 0 when the renderer did not prepare it. */
 int five_render_prepare_list(const FiveDrawList *list);
 int five_render_draw_prepared(const FiveDrawList *list,unsigned position);
+/* Ends the list: restores GXM defaults kept across its draws. */
+void five_render_list_end(void);

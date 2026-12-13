@@ -15,7 +15,7 @@ o orçamento de um mundo grande.
 | Malhas indexadas | Colorido 16, superfície 32, skinning 52 bytes por vértice e mais 2 por índice | Reduzir índices/partes e usar LOD |
 | Buffers de malha | Arredondados para 4096 bytes por alocação | Evitar milhares de malhas mínimas |
 | Arenas transitórias | Duas de 2 MiB | Limitar geometria dinâmica e tratar falhas de capacidade |
-| Arenas de uniforms | Duas de 256 KiB, com reserva de índices sob demanda | Limitar submissões e paletas por frame |
+| Arenas de uniforms | Duas de 512 KiB (`FIVE_UNIFORM_BYTES`), com reserva de índices sob demanda | Limitar submissões e paletas por frame |
 | Streaming CPU | 32 blobs; orçamento escolhido entre 64 KiB e 128 MiB | Reter só o necessário e reservar margem para o restante da aplicação |
 | Streaming de células | 32 células, até quatro promoções por update | Começar com uma promoção e histerese de distância |
 | Áudio | 8 MiB de PCM, 32 clips, 16 vozes | Sons curtos, reuso e ganho balanceado |

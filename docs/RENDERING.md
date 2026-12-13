@@ -85,8 +85,10 @@ and shadow matrices, uniform buffer, and GXM precomputed vertex state and
 draw. The drawing thread and the core 1 and 2 jobs share that work; the
 drawing thread then sets fragment state in list order and issues
 `sceGxmDrawPrecomputed`. Skinning, instances, water and objects beyond the
-128 KiB per-frame uniform cap use the regular path. `prepared_draws` counts
-these draws.
+half of the per-frame uniform arena use the regular path. `prepared_draws`
+counts these draws. Within one list, GXM state that did not change since the
+previous draw (programs, textures, fragment uniforms, cull and depth) is not
+sent again; defaults are restored once when the list ends.
 
 ## Basic surface program
 
@@ -115,7 +117,7 @@ skinning program. `five_draw_submit` batches visible opaque objects sharing an
 instanced mesh and material across the list; transparent ones only merge with
 consecutive neighbours. The skinning palette uses its own uniform buffer sized
 to the bones in the draw (48 bytes each) plus about 300 bytes of matrices, from
-the shared 256 KiB per-frame arena. Shadows draw instances one by
+the shared 512 KiB per-frame arena. Shadows draw instances one by
 one. Normals are exact for rotations and uniform scale.
 
 ## GPU skinning
@@ -140,7 +142,7 @@ failure. Mesh creation reports failure so the application can choose a fallback.
 
 Each maximum-size palette occupies about 3 KiB of uniform data per submission,
 plus transforms. Many skinned shadow casters and visible instances share the
-256 KiB per-frame uniform arena; exceeding it reports an error. Choose shadow
+512 KiB per-frame uniform arena; exceeding it reports an error. Choose shadow
 caster/upload budgets for the scene instead of assuming unlimited instances.
 
 ## Water

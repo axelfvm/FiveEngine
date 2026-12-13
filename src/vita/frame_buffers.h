@@ -1,6 +1,10 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+/* Per-slot uniform arena. 512 KiB leaves room for precomputed draws. */
+#ifndef FIVE_UNIFORM_BYTES
+#define FIVE_UNIFORM_BYTES (512u*1024)
+#endif
 typedef struct {unsigned retired,reclaimed,forced,active,commits,waits,drains,errors,peak,overflows,uniform_peak,uniform_overflows,uniform_reserved;} FrameBufferStats;
 typedef void (*FrameRelease)(void *ptr,int id);
 /* Outside a scene only. Invalidate the handle immediately, release after GPU use. */

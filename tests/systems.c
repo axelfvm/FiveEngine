@@ -38,6 +38,7 @@ void five_skin_mesh_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *model,const F
 static unsigned batch_mesh[16],batch_material[16],batch_count[16],batches;static float batch_x[16];
 int five_render_prepare_list(const FiveDrawList *l){(void)l;return 0;}
 int five_render_draw_prepared(const FiveDrawList *l,unsigned p){(void)l;(void)p;return 0;}
+void five_render_list_end(void){}
 unsigned five_mesh_instances(FiveMesh m){return m>=100?3:0;}
 void five_instanced_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *v,const FiveBone *b,unsigned n){(void)v;
     if(batches<16){batch_mesh[batches]=m;batch_material[batches]=t;batch_count[batches]=n;batch_x[batches]=b[0].m[3];}

@@ -36,8 +36,8 @@ int test_frames(void){
     frame_buffers_arm_end();if(__wrap_sceGxmEndScene(NULL,NULL,NULL))return 5;frame_buffers_finish();
     frame_buffers_begin(1);if(waits!=1||__wrap_vita2d_pool_malloc(32)!=a)return 6;
     if(__wrap_vita2d_pool_malloc(POOL_BYTES))return 7;
-    if(released!=1||!frame_uniforms_begin(1)||!frame_uniforms_allocate(192*1024))return 10;
-    if(frame_uniforms_allocate(128*1024)||!stats.uniform_overflows)return 11;
+    if(released!=1||!frame_uniforms_begin(1)||!frame_uniforms_allocate(FIVE_UNIFORM_BYTES/4*3))return 10;
+    if(frame_uniforms_allocate(FIVE_UNIFORM_BYTES/2)||!stats.uniform_overflows)return 11;
     frame_buffers_shutdown();if(freed!=2)return 8;
     frame_buffers_begin(1);if(!__wrap_vita2d_pool_malloc(32))return 9;
     frame_buffers_shutdown();return 0;

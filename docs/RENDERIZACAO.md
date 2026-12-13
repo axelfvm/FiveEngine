@@ -43,10 +43,15 @@ desenho pré-computados da GXM. Esse trabalho é dividido entre a thread de
 desenho e as tarefas dos núcleos 1 e 2. Em seguida a thread de desenho, na
 ordem da lista, configura fragmento, texturas e estados e chama
 `sceGxmDrawPrecomputed`. Skinning, instâncias, água e objetos além do limite
-de memória seguem o caminho normal. A preparação usa até 128 KiB da arena de
-uniforms do quadro; `prepared_draws` em `five_render_features_stats` e na
-telemetria conta os desenhos feitos assim. No Vita3K, com 1000 objetos (259
-visíveis), o envio caiu de cerca de 1450 para 1130 µs.
+de memória seguem o caminho normal. A preparação usa até metade da arena de
+uniforms do quadro (512 KiB por padrão, `FIVE_UNIFORM_BYTES`); `prepared_draws`
+em `five_render_features_stats` e na telemetria conta os desenhos feitos assim.
+
+Dentro de uma lista, o estado da GXM que não mudou desde o desenho anterior
+(programas, texturas, uniforms de fragmento, cull e profundidade) não é
+enviado de novo, e os valores padrão são restaurados uma vez no fim da lista.
+No Vita3K, com a câmera parada e 1000 objetos (260 visíveis), isso reduziu o
+envio de cerca de 1060 para 570 µs, com imagens idênticas pixel a pixel.
 
 ## Programa básico de superfície
 
@@ -208,7 +213,7 @@ instância, exatas para rotação e escala uniforme. A paleta de cada draw pelo
 caminho de skinning fica num buffer de uniforms próprio, do tamanho exato dos
 ossos usados (48 bytes cada), mais cerca de 300 bytes de matrizes. Um lote de
 64 instâncias usa cerca de 3,3 KiB; uma instância isolada, cerca de 350 bytes.
-A arena de 256 KiB por quadro é compartilhada com os demais draws.
+A arena de 512 KiB por quadro é compartilhada com os demais draws.
 Sombras desenham cada instância separadamente, dentro de `max_casters`.
 
 No benchmark de escala no Vita3K, 1000 objetos (259 visíveis) passaram de

@@ -129,7 +129,7 @@ inverse bind a partir de um arquivo de personagem.
 
 ## Sincronização da GPU
 
-Há duas arenas transitórias de 2 MiB e duas arenas de uniforms de 256 KiB,
+Há duas arenas transitórias de 2 MiB e duas arenas de uniforms de 512 KiB (`FIVE_UNIFORM_BYTES`),
 estas alocadas de forma preguiçosa. O cache só reserva 128 KiB quando solicitado antes de a arena avançar nessa região. O slot só é reutilizado depois da sua notificação de
 fragmento. Um caminho serial espera a GPU quando o caminho alternado falha.
 
