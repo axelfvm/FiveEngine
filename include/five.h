@@ -11,9 +11,19 @@ typedef struct { FiveVec3 min,max; } FiveBounds;
 typedef struct { float x,y,z; uint32_t color; } FiveVertex;
 typedef uint32_t FiveMesh;
 typedef uint32_t FiveTexture;
+/* Touch. Positions are screen pixels (0..960, 0..544) for both panels; the
+ * back panel maps its active area to the same range. force is 0..1. id stays
+ * the same while a finger remains down. A lifted finger is reported once more
+ * with FIVE_TOUCH_ENDED at its last position. available is 0 when the panel
+ * does not exist (PS TV) or could not be started. */
+enum {FIVE_TOUCH_FRONT=0,FIVE_TOUCH_BACK=1,FIVE_TOUCH_POINTS=8};
+enum {FIVE_TOUCH_BEGAN=1,FIVE_TOUCH_HELD=2,FIVE_TOUCH_ENDED=3};
+typedef struct {float x,y,force;unsigned id,phase;} FiveTouch;
+typedef struct {unsigned count,available;FiveTouch points[FIVE_TOUCH_POINTS];} FiveTouchPanel;
 typedef struct {
     uint32_t held,pressed,released;
     float move_x,move_y,look_x,look_y;
+    FiveTouchPanel touch[2]; /* FIVE_TOUCH_FRONT, FIVE_TOUCH_BACK */
 } FiveInput;
 enum { FIVE_UP=1u, FIVE_DOWN=2u, FIVE_LEFT=4u, FIVE_RIGHT=8u,
        FIVE_CROSS=16u, FIVE_CIRCLE=32u, FIVE_SQUARE=64u, FIVE_TRIANGLE=128u,

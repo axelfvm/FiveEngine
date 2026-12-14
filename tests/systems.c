@@ -7,6 +7,7 @@
 #include "internal/jobs.h"
 #include "internal/mipmap.h"
 #include "internal/pool.h"
+#include "internal/touch.h"
 #include "five_jobs.h"
 #include <math.h>
 #include <string.h>
@@ -260,7 +261,8 @@ static int test_instancing(void){
 void five_jobs_wake(unsigned count){(void)count;}
 void five_jobs_pause(void){}
 unsigned five_jobs_workers(void){return 0;}
-static unsigned job_hits[8];
+/* Room for the FIVE_JOB_CAPACITY-1 jobs that write job_hits[4+index]. */
+static unsigned job_hits[FIVE_JOB_CAPACITY+8];
 static void count_job(void *data,unsigned index){unsigned *base=data;base[index]+=index+1;}
 static int test_jobs(void){
     FiveJobGroup group={0};
@@ -348,6 +350,33 @@ static int test_lod_and_auto_instancing(void){
     CHECK(batches==2&&batch_count[0]==3&&batch_count[1]==2&&draw_count==3);
     return 0;
 }
+static FiveTouchPanel touch_panel;
+static int test_touch(void){
+    FiveTouchPanel *p=&touch_panel;
+    FiveTouchArea front={0,0,1919,1087,1,128},back={0,108,1919,889,1,128};
+    FiveTouchRaw a[2]={{7,0,0,1},{9,1919,1087,128}};
+    five_touch_update(p,&front,a,2);
+    CHECK(p->count==2&&p->points[0].phase==FIVE_TOUCH_BEGAN&&p->points[0].x==0&&p->points[0].y==0&&p->points[0].force==0);
+    CHECK(p->points[1].x==960&&p->points[1].y==544&&p->points[1].force==1&&p->points[1].id==9);
+    /* Finger 7 moves, 9 lifts: HELD, then ENDED at its last position. */
+    FiveTouchRaw b[1]={{7,1919,0,64}};
+    five_touch_update(p,&front,b,1);
+    CHECK(p->count==2&&p->points[0].id==7&&p->points[0].phase==FIVE_TOUCH_HELD&&p->points[0].x==960);
+    CHECK(p->points[1].id==9&&p->points[1].phase==FIVE_TOUCH_ENDED&&p->points[1].x==960);
+    /* ENDED is reported once; a returning id is a new BEGAN. */
+    five_touch_update(p,&front,b,1);CHECK(p->count==1&&p->points[0].phase==FIVE_TOUCH_HELD);
+    five_touch_update(p,&front,NULL,0);CHECK(p->count==1&&p->points[0].phase==FIVE_TOUCH_ENDED);
+    five_touch_update(p,&front,NULL,0);CHECK(p->count==0);
+    five_touch_update(p,&front,b,1);CHECK(p->count==1&&p->points[0].phase==FIVE_TOUCH_BEGAN);
+    /* Back panel: its own active area maps to the same screen range, clamped. */
+    FiveTouchRaw c[1]={{1,960,50,0}};five_touch_update(p,&back,c,1);
+    CHECK(p->points[0].y==0&&p->points[0].x>479.f&&p->points[0].x<481.f&&p->points[0].force==0);
+    /* Capacity: never more than FIVE_TOUCH_POINTS entries. */
+    FiveTouchRaw many[10];for(unsigned i=0;i<10;i++)many[i]=(FiveTouchRaw){20+i,100,100,10};
+    five_touch_update(p,&front,many,10);CHECK(p->count==FIVE_TOUCH_POINTS);
+    five_touch_update(p,&front,NULL,0);CHECK(p->count==FIVE_TOUCH_POINTS&&p->points[0].phase==FIVE_TOUCH_ENDED);
+    return 0;
+}
 int test_systems(void){
     FiveWorld world;five_world_init(&world);FiveMat4 identity=five_identity();
     FiveObject object={.transform=identity,.mesh=1,.material=1,.bounds={{-.1f,-.1f,-.1f},{.1f,.1f,.1f}}};
@@ -422,5 +451,6 @@ int test_systems(void){
     { int mips=test_mipmaps();if(mips)return mips; }
     { int pool=test_pool_allocator();if(pool)return pool; }
     { int lod=test_lod_and_auto_instancing();if(lod)return lod; }
+    { int touch=test_touch();if(touch)return touch; }
     int status=test_terrain(&world);return status?status:test_city(&world);
 }

@@ -7,6 +7,8 @@
 #include "hdr_backend.h"
 #include "frame_buffers.h"
 #include "gpu_pool.h"
+#include "internal/touch.h"
+#include <psp2/touch.h>
 #include "internal/mipmap.h"
 #include <vita2d.h>
 #include <psp2/ctrl.h>
@@ -192,10 +194,37 @@ static void overlay_draw(void){
     vita2d_pgf_draw_text(overlay_font,x,y,RGBA8(255,255,255,230),scale,overlay_text);
 #endif
 }
+/* Front and back touch panels: sampling started once, mapped per panel. */
+static FiveTouchPanel touch_state[2];
+static FiveTouchArea touch_area[2];
+static void touch_start(void){
+    int tv=sceKernelIsPSVitaTV()>0;
+    for(unsigned port=0;port<2;port++){
+        SceTouchPanelInfo info;memset(&touch_state[port],0,sizeof touch_state[port]);
+        if(tv||sceTouchSetSamplingState(port,SCE_TOUCH_SAMPLING_STATE_START)<0||sceTouchGetPanelInfo(port,&info)<0)continue;
+        sceTouchEnableTouchForce(port);
+        touch_area[port]=(FiveTouchArea){info.minAaX,info.minAaY,info.maxAaX,info.maxAaY,info.minForce,info.maxForce};
+        touch_state[port].available=1;
+    }
+}
+static void touch_read(FiveInput *input){
+    for(unsigned port=0;port<2;port++){
+        FiveTouchPanel *panel=touch_state+port;
+        if(panel->available){
+            SceTouchData data;FiveTouchRaw raw[SCE_TOUCH_MAX_REPORT];unsigned n=0;
+            if(sceTouchPeek(port,&data,1)>=0)
+                for(unsigned i=0;i<data.reportNum&&i<SCE_TOUCH_MAX_REPORT;i++)
+                    raw[n++]=(FiveTouchRaw){data.report[i].id,data.report[i].x,data.report[i].y,data.report[i].force};
+            five_touch_update(panel,touch_area+port,raw,n);
+        }
+        input->touch[port]=*panel;
+    }
+}
 int five_run(const FiveConfig *settings,const FiveApplication *app){
     if(initialized||!settings||!app||!app->draw||!settings->data_root||(settings->fps&&settings->fps!=30&&settings->fps!=60)||!isfinite(settings->deadzone)||settings->deadzone<0||settings->deadzone>=1)return 1;
     main_pinned=sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_0)>=0;
     five_cores_detect3();
+    touch_start();
     config=*settings;stats=(FiveStats){0};if(vita2d_init_advanced(2*1024*1024)<0)return 2;
     initialized=running=1;vita2d_set_vblank_wait(config.fps!=0);vita2d_set_clear_color(config.clear_color);sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     five_profile_reset();
@@ -208,7 +237,11 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         uint64_t start=sceKernelGetProcessTimeWide();float dt=(start-previous)/1000000.f;previous=start;if(dt>.08f)dt=.08f;
         if(start>=awake){sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);awake=start+10000000;}
         SceCtrlData pad={0};sceCtrlPeekBufferPositive(0,&pad,1);unsigned held=buttons(pad.buttons);
-        FiveInput input={held,held&~previous_buttons,previous_buttons&~held,five_axis(pad.lx,config.deadzone),five_axis(pad.ly,config.deadzone),five_axis(pad.rx,config.deadzone),five_axis(pad.ry,config.deadzone)};previous_buttons=held;
+        FiveInput input;memset(&input,0,sizeof input);
+        input.held=held;input.pressed=held&~previous_buttons;input.released=previous_buttons&~held;
+        input.move_x=five_axis(pad.lx,config.deadzone);input.move_y=five_axis(pad.ly,config.deadzone);
+        input.look_x=five_axis(pad.rx,config.deadzone);input.look_y=five_axis(pad.ry,config.deadzone);previous_buttons=held;
+        touch_read(&input);
         five_cores_note(FIVE_CORE_MAIN);
         if(app->update)app->update(app->user,&input,dt);
         if(!running)break;

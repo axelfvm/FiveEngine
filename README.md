@@ -61,6 +61,8 @@ orcamentos e recursos opcionais. Veja [sandbox](examples/sandbox.c).
 - Triangulo: desliga/recria o HDR.
 - Circulo segurado: afasta o observador do streaming; ao soltar, recarrega a celula.
 - START: encerra o exemplo.
+- Toques na tela e no painel traseiro aparecem como quadrados (branco e
+  laranja), maiores com mais força.
 
 SQUARE alterna os novos recursos; L alterna dia/noite. Os demais comandos de
 diagnostico e os limites estao em [renderizacao](docs/RENDERING.md).

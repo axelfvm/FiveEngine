@@ -177,7 +177,7 @@ def compile_sample(parser,args):
     overlay_header(OUT/'overlay_text.h',version,'release' if args.release else 'debug')
     build_flags+=['-DFIVE_OVERLAY_IMAGE','-I'+str(OUT)]
     objects=[]
-    sources=SOURCES+['src/vita/draw_worker.c','src/five_jobs.c','src/five_mipmap.c','src/five_pool.c','src/vita/gpu_pool.c','src/vita/five_jobs_vita.c','src/five_bundle.c','src/vita/bundle_io.c','src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
+    sources=SOURCES+['src/vita/draw_worker.c','src/five_jobs.c','src/five_mipmap.c','src/five_pool.c','src/five_touch.c','src/vita/gpu_pool.c','src/vita/five_jobs_vita.c','src/five_bundle.c','src/vita/bundle_io.c','src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
     for source in sources:
         obj=OUT/(Path(source).stem+'.o')
         run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',*build_flags,
@@ -189,7 +189,7 @@ def compile_sample(parser,args):
     run('arm-vita-eabi-ar','rcs',library,*objects)
     elf=OUT/'sandbox.elf';velf=OUT/'sandbox.velf';eboot=OUT/'eboot.bin';sfo=OUT/'param.sfo'
     libraries=['vita2d','SceGxm_stub','SceDisplay_stub','SceCtrl_stub','SceSysmodule_stub',
-               'SceNet_stub','SceAudio_stub','SceCommonDialog_stub','SceAppMgr_stub','SceIofilemgr_stub','ScePgf_stub','ScePvf_stub','png16','jpeg','z','m']
+               'SceNet_stub','SceAudio_stub','SceTouch_stub','SceCommonDialog_stub','SceAppMgr_stub','SceIofilemgr_stub','ScePgf_stub','ScePvf_stub','png16','jpeg','z','m']
     if args.hardware_debug:libraries+=['ScePower_stub','SceRazorHud_stub_weak']
     run('arm-vita-eabi-gcc','-O2','-Wl,-q','-Wl,--gc-sections','-Iinclude',*build_flags,
         *app_flags,entry,library,*['-Wl,--wrap='+w for w in WRAPS],

@@ -51,6 +51,17 @@ FIVE_RIGHT, FIVE_CROSS, FIVE_CIRCLE, FIVE_SQUARE, FIVE_TRIANGLE, FIVE_L,
 FIVE_R, FIVE_START e FIVE_SELECT. Eles não são os valores nativos do SDK.
 move_x/move_y e look_x/look_y são normalizados; inverter Y é escolha da aplicação.
 
+`FiveInput.touch[FIVE_TOUCH_FRONT]` e `touch[FIVE_TOUCH_BACK]` trazem a tela
+frontal e o painel traseiro. Cada painel tem `count` toques (até 6 na frente e
+4 atrás ao mesmo tempo, `FIVE_TOUCH_POINTS` = 8 com os encerrados) e
+`available`, que é 0 no PS TV ou se o painel não pôde ser iniciado. Cada toque
+tem `x` e `y` em pixels de tela (0..960, 0..544; o painel traseiro usa a mesma
+faixa para a sua área ativa), `force` de 0 a 1, `id` estável enquanto o dedo
+continua encostado e `phase`: `FIVE_TOUCH_BEGAN` no primeiro quadro,
+`FIVE_TOUCH_HELD` depois e `FIVE_TOUCH_ENDED` uma única vez ao soltar, com a
+última posição. A leitura é feita uma vez por quadro, antes de `update`. O
+exemplo `sandbox` desenha os toques: branco na frente, laranja atrás.
+
 FiveConfig contém data_root, fps (30 ou 60, ou 0 para benchmark sem espera vertical), deadzone (0 inclusivo até 1
 exclusivo) e clear_color. FiveApplication contém load, update, draw, unload
 e user; draw é obrigatório. Cores empacotadas usam FIVE_RGBA(r,g,b,a), com

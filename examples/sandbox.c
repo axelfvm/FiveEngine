@@ -56,7 +56,10 @@ static int load(void *user){
     printf("FiveEngine sandbox resources mesh=%u material=%u sound=%u hdr=%d\n",mesh,material,sound,hdr_enabled);
     return mesh&&checker&&material&&sound&&hdr_enabled&&skin_mesh&&skin_material&&water_mesh&&water_material;
 }
+/* Last touch state, shown as markers: front white, back orange, size by force. */
+static FiveTouchPanel touches[2];
 static void update(void *user,const FiveInput *input,float dt){
+    touches[FIVE_TOUCH_FRONT]=input->touch[FIVE_TOUCH_FRONT];touches[FIVE_TOUCH_BACK]=input->touch[FIVE_TOUCH_BACK];
     (void)user;if(input->pressed&FIVE_START)five_quit();if(input->pressed&FIVE_SELECT)frozen=!frozen;
     if(!frozen){angle+=(.5f+input->move_x*2)*dt;clock_seconds+=dt;}float a=.5f*sinf(clock_seconds),c=cosf(a),s=sinf(a);pose[63]=(FiveBone){{c,-s,0,s*.7f,s,c,0,.7f-c*.7f,0,0,1,0}};
     if(input->pressed&FIVE_L)night=!night;
@@ -84,6 +87,12 @@ static void draw(void *user){
     /* A moving bar proves that update, input and presentation are independent. */
     five_rectangle(24,500,200,12,FIVE_RGBA(40,50,65,255));
     five_rectangle(24,500,100+90*sinf(angle),12,FIVE_RGBA(80,200,160,255));
+    for(unsigned panel=0;panel<2;panel++)for(unsigned i=0;i<touches[panel].count;i++){
+        const FiveTouch *t=touches[panel].points+i;
+        if(t->phase==FIVE_TOUCH_ENDED)continue;
+        float size=14+26*t->force;
+        five_rectangle(t->x-size/2,t->y-size/2,size,size,panel?FIVE_RGBA(255,150,40,200):FIVE_RGBA(255,255,255,200));
+    }
 }
 static void unload(void *user){(void)user;five_shadow_scene(NULL,NULL);five_world_stream_shutdown(&cells);five_mesh_destroy(mesh);five_mesh_destroy(skin_mesh);five_mesh_destroy(water_mesh);if(reference_mesh)five_mesh_destroy(reference_mesh);five_material_destroy(material);five_material_destroy(skin_material);five_material_destroy(water_material);five_texture_destroy(checker);five_sound_destroy(sound);}
 int main(void){
