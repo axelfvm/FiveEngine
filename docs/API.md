@@ -77,6 +77,8 @@ orçamento de memória das texturas.
 
 | Função | Contrato |
 | --- | --- |
+| `five_texture_mipmaps` | Liga (padrão) ou desliga a cadeia de mipmaps das texturas RGBA e PNG criadas depois |
+| `five_texture_memory` | Bytes, arredondados à página, que uma textura RGBA desse tamanho ocupa com a configuração atual |
 | `five_material_create` | Copia FiveMaterialDesc, retém textura e retorna FiveMaterial |
 | `five_material_destroy` | Remove material válido e solta referência de textura |
 | `five_surface_create` | Cria superfície estática de FiveSurfaceVertex com índices de triângulos |

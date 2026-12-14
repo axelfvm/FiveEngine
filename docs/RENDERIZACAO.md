@@ -34,6 +34,18 @@ uma tentativa de destruir textura ainda retida é rejeitada. Alterações de
 material exigem criar uma nova descrição/recurso; não há setter de edição
 in-place na API pública.
 
+## Mipmaps
+
+Texturas RGBA e PNG com lados em potência de dois a partir de 8 px ganham uma
+cadeia completa de mipmaps, até 4 px, gerada na criação por média de 2×2
+pixels, e filtragem trilinear. Objetos distantes deixam de cintilar e a GPU lê
+menos memória por pixel. A cadeia ocupa cerca de 33% a mais; use
+`five_texture_memory(w, h)` para orçamentos (cidade, terreno e bundle já
+usam). `five_texture_mipmaps(0)` desliga para as texturas criadas depois.
+Texturas BC (DDS do bundle) ainda usam um único nível, escolhido pela
+distância da página. A média é feita nos valores sRGB armazenados, sem
+conversão para linear.
+
 ## Desenhos pré-computados
 
 Ao enviar uma lista com pelo menos 16 objetos, `five_draw_submit` prepara antes

@@ -11,15 +11,15 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
-enum {MESHES=4,MATERIALS=8,PHASES=18,PHASE_US=5000000,WARMUP_US=500000};
+enum {MESHES=4,MATERIALS=8,PHASES=20,TEXTURE=64,PHASE_US=5000000,WARMUP_US=500000};
 static const unsigned counts[]={256,512,1000};
 static const FiveVec3 sizes[MESHES]={{1,1,1},{2,.5f,2},{.6f,3,.6f},{1.5f,1.5f,.4f}};
 static FiveWorld world;
 static FiveDrawList serial;
 static FiveDrawWorker *worker;
 static FiveMesh meshes[MESHES],instanced[MESHES];
-static FiveMaterial materials[MATERIALS];
-static FiveTexture textures[MATERIALS];
+static FiveMaterial materials[MATERIALS],flat_materials[MATERIALS];
+static FiveTexture textures[MATERIALS],flat_textures[MATERIALS];
 static FiveMat4 vp;
 static unsigned phase,errors,finished,pending;
 static uint64_t phase_start,last;
@@ -28,9 +28,12 @@ static struct {
     unsigned frames,peak,visible,material_changes,mesh_changes,draw_calls;
 } acc;
 /* Mesh mode: 0 individual, 1 batched instances, 2 one instanced draw per object. */
-static unsigned objects(void){return counts[phase/6];}
-static unsigned order(void){return (phase/3)%2;}
-static unsigned use_instances(void){return phase%3;}
+/* Phases 18 and 19 repeat 1000 objects, distance order, individual and
+ * batched instances, with textures created without mipmaps. */
+static unsigned mip_phase(void){return phase<18;}
+static unsigned objects(void){return phase<18?counts[phase/6]:1000;}
+static unsigned order(void){return phase<18?(phase/3)%2:0;}
+static unsigned use_instances(void){return phase<18?phase%3:phase-18;}
 static unsigned parallel(void){return 1;}
 static int box(unsigned k){
     static const float n[6][3]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
@@ -63,7 +66,7 @@ static int populate(void){
         float r=rnd(8,160),a=rnd(0,6.2831853f);
         FiveVec3 s=sizes[m];
         FiveObject o={.transform=five_multiply(five_translation((FiveVec3){r*cosf(a),0,r*sinf(a)}),five_rotation_y(rnd(0,6.2831853f))),
-            .mesh=use_instances()?instanced[m]:meshes[m],.material=materials[t],.bounds={{-s.x*.5f,0,-s.z*.5f},{s.x*.5f,s.y,s.z*.5f}},
+            .mesh=use_instances()?instanced[m]:meshes[m],.material=mip_phase()?materials[t]:flat_materials[t],.bounds={{-s.x*.5f,0,-s.z*.5f},{s.x*.5f,s.y,s.z*.5f}},
             .transparent=t==MATERIALS-1};
         if(!five_world_add(&world,&o))return 0;
     }
@@ -75,10 +78,10 @@ static void record(void){
     FILE *f=fopen("ux0:data/fiveengine/scale.jsonl","ab");
     if(!f){errors++;return;}
     unsigned n=acc.frames?acc.frames:1;
-    fprintf(f,"{\"phase\":%u,\"objects\":%u,\"order\":%u,\"instanced\":%u,\"frames\":%u,"
+    fprintf(f,"{\"phase\":%u,\"objects\":%u,\"order\":%u,\"instanced\":%u,\"mipmaps\":%u,\"frames\":%u,"
         "\"prep_us\":%.2f,\"wait_us\":%.2f,\"submit_us\":%.2f,\"frame_us\":%.2f,\"peak_us\":%u,"
         "\"visible\":%.2f,\"material_changes\":%.2f,\"mesh_changes\":%.2f,\"draw_calls\":%.2f,\"errors\":%u}\n",
-        phase,objects(),order(),use_instances(),acc.frames,
+        phase,objects(),order(),use_instances(),mip_phase(),acc.frames,
         (double)acc.prep/n,(double)acc.wait/n,(double)acc.submit/n,(double)acc.frame/n,acc.peak,
         (double)acc.visible/n,(double)acc.material_changes/n,(double)acc.mesh_changes/n,(double)acc.draw_calls/n,
         errors+five_stats()->resource_errors);
@@ -101,12 +104,16 @@ static int load(void *user){
     for(unsigned i=0;i<MESHES;i++)if(!box(i)){event("failed",1);return 0;}
     for(unsigned i=0;i<MATERIALS;i++){
         uint32_t c=FIVE_RGBA(60+i*24,200-i*18,90+(i*53)%140,255),d=FIVE_RGBA(30,30,30,255);
-        uint32_t px[16];for(unsigned j=0;j<16;j++)px[j]=((j&1)^((j>>2)&1))?c:d;
-        textures[i]=five_texture_rgba(4,4,px);
+        /* 64x64 checker of 8-pixel squares: distant boxes alias without mips. */
+        static uint32_t px[TEXTURE*TEXTURE];
+        for(unsigned y=0;y<TEXTURE;y++)for(unsigned x=0;x<TEXTURE;x++)px[y*TEXTURE+x]=(((x>>3)^(y>>3))&1)?c:d;
         int glass=i==MATERIALS-1;
-        materials[i]=five_material_create(&(FiveMaterialDesc){.texture=textures[i],
-            .tint={1,1,1,glass?.45f:1},.transparent=glass,.double_sided=1});
-        if(!textures[i]||!materials[i]){event("failed",2);return 0;}
+        FiveMaterialDesc desc={.tint={1,1,1,glass?.45f:1},.transparent=glass,.double_sided=1};
+        five_texture_mipmaps(1);textures[i]=five_texture_rgba(TEXTURE,TEXTURE,px);
+        five_texture_mipmaps(0);flat_textures[i]=five_texture_rgba(TEXTURE,TEXTURE,px);five_texture_mipmaps(1);
+        desc.texture=textures[i];materials[i]=five_material_create(&desc);
+        desc.texture=flat_textures[i];flat_materials[i]=five_material_create(&desc);
+        if(!textures[i]||!materials[i]||!flat_textures[i]||!flat_materials[i]){event("failed",2);return 0;}
     }
     if(!(worker=five_draw_worker_create())){event("failed",3);return 0;}
     if(!five_lighting_set(&sun)){event("failed",4);return 0;}
@@ -164,7 +171,8 @@ static void draw(void *user){
 static void unload(void *user){
     (void)user;
     five_draw_worker_destroy(worker);
-    for(unsigned i=0;i<MATERIALS;i++){if(materials[i])five_material_destroy(materials[i]);if(textures[i])five_texture_destroy(textures[i]);}
+    for(unsigned i=0;i<MATERIALS;i++){if(materials[i])five_material_destroy(materials[i]);if(textures[i])five_texture_destroy(textures[i]);
+        if(flat_materials[i])five_material_destroy(flat_materials[i]);if(flat_textures[i])five_texture_destroy(flat_textures[i]);}
     for(unsigned i=0;i<MESHES;i++){if(meshes[i])five_mesh_destroy(meshes[i]);if(instanced[i])five_mesh_destroy(instanced[i]);}
 }
 int main(void){

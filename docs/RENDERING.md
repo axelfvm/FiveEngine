@@ -77,6 +77,16 @@ and waits for the pass before sampling it. Disabling drains pending GPU work
 and frees the target. Reconfiguration temporarily holds old/new allocations
 so allocation failure can preserve the old configuration.
 
+## Mipmaps
+
+Power-of-two RGBA and PNG textures with sides of at least 8 pixels get a full
+mip chain (down to 4 pixels), built at creation with rounded 2x2 averages, and
+trilinear filtering. The chain costs about a third more memory;
+`five_texture_memory(w, h)` returns the allocated size for budgets, and the
+city, terrain and bundle streamers use it. `five_texture_mipmaps(0)` disables
+chains for textures created afterwards. BC (DDS) textures still upload a
+single level chosen by page distance.
+
 ## Precomputed draws
 
 For lists of at least 16 objects, `five_draw_submit` precomputes the vertex

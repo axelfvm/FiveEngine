@@ -27,7 +27,7 @@ int five_terrain_init(FiveTerrain *t,FiveWorld *w,const FiveTerrainDesc *d){
             if(!r->side||r->side>2048||r->side%8||r->mesh_bytes<16||r->mesh_bytes%4||
                r->mesh_bytes>3*1024*1024||r->offset>INT32_MAX-r->mesh_bytes-pixels(r)||
                r->mesh_bytes+pixels(r)>budget||page(r->mesh_bytes-16)>d->mesh_budget||
-               page(pixels(r))>d->texture_budget||r->mesh_bytes-16>d->upload_bytes||
+               five_texture_memory(r->side,r->side)>d->texture_budget||r->mesh_bytes-16>d->upload_bytes||
                pixels(r)>d->upload_bytes)return 0;
         }
     }
@@ -148,7 +148,7 @@ static void promote(FiveTerrain *t,FiveTerrainSlot *s){
     release_detail(t,s);
     s->material=mat;s->texture=tex;s->mesh=s->staged;s->staged=0;
     s->mesh_bytes=s->staged_bytes;s->staged_bytes=0;
-    s->texture_bytes=page(pixels(r));t->stats.texture_bytes+=s->texture_bytes;
+    s->texture_bytes=five_texture_memory(r->side,r->side);t->stats.texture_bytes+=s->texture_bytes;
     s->level=s->target;t->stats.changes++;t->stats.loads++;
     cancel(t,s);
 }
@@ -162,7 +162,7 @@ static void schedule(FiveTerrain *t,Candidate *q,unsigned count){
         const FiveTerrainRange *r=t->desc.tiles[s->key].levels+s->target;
         unsigned mesh=s->staged?0:page(r->mesh_bytes-16);
         if(mesh>t->desc.mesh_budget-t->stats.mesh_bytes||
-           page(pixels(r))>t->desc.texture_budget-t->stats.texture_bytes){
+           five_texture_memory(r->side,r->side)>t->desc.texture_budget-t->stats.texture_bytes){
             /* Never ask the worker for a range we cannot promote. */
             t->stats.blocked++;
             for(unsigned j=count;j>i+1;j--){

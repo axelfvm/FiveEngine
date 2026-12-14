@@ -179,7 +179,7 @@ static int diffuse(const FiveBundleComponent *c,unsigned scene,unsigned tier,uns
     }
     unsigned x=0,h=0,native=0;
     if(!decode_dds(c,texture,level,mip,id,w,&x,&h,&native))return 0;
-    unsigned bytes=(((x+7u)&~7u)*h*4+4095u)&~4095u;
+    unsigned bytes=five_texture_memory(x,h);
     unsigned compressed=x*h/(native==1?2:1);
     if(native)bytes=((compressed+4095u)&~4095u);
     FiveBundleTexture *slot=owner?texture_slot(owner,bytes):NULL;

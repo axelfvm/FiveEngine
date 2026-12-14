@@ -184,9 +184,12 @@ FiveTexture five_texture_bc(unsigned w,unsigned h,unsigned dxt,const void *block
 FiveTexture five_texture_rgba(unsigned width,unsigned height,const uint32_t *pixels){
  if(!initialized||drawing||!pixels||!width||!height||width>4096||height>4096)return 0;
  unsigned i=0;while(i<RESOURCE_CAPACITY&&textures[i].texture)i++;if(i==RESOURCE_CAPACITY)return 0;
- vita2d_texture *t=vita2d_create_empty_texture(width,height);if(!t)return 0;
- unsigned stride=vita2d_texture_get_stride(t);unsigned char *out=vita2d_texture_get_datap(t);
- for(unsigned y=0;y<height;y++)memcpy(out+y*stride,pixels+y*width,width*4);
+ vita2d_texture *t=mip_texture(pixels,width,height);
+ if(!t){
+  t=vita2d_create_empty_texture(width,height);if(!t)return 0;
+  unsigned stride=vita2d_texture_get_stride(t);unsigned char *out=vita2d_texture_get_datap(t);
+  for(unsigned y=0;y<height;y++)memcpy(out+y*stride,pixels+y*width,width*4);
+ }
  textures[i].texture=t;textures[i].references=0;textures[i].generation=generation(textures[i].generation);return (textures[i].generation<<8)|(i+1);
 }
 static uint32_t png_u32(const unsigned char *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
@@ -199,6 +202,7 @@ FiveTexture five_texture_from_memory(const void *data,size_t bytes){
  }if(!ended)return 0;
  unsigned i=0;while(i<RESOURCE_CAPACITY&&textures[i].texture)i++;if(i==RESOURCE_CAPACITY)return 0;
  vita2d_texture *t=vita2d_load_PNG_buffer(data);if(!t)return 0;
+ t=mipmap_loaded(t);
  textures[i].texture=t;textures[i].references=0;textures[i].generation=generation(textures[i].generation);return (textures[i].generation<<8)|(i+1);
 }
 FiveMaterial five_material_create(const FiveMaterialDesc *d){

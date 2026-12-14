@@ -109,7 +109,7 @@ def main():
         package_assets={'models/plane.f5m':plane}
     package_assets.update({'licenses/FiveEngine.txt':ROOT/'LICENSE','licenses/libvita2d.txt':ROOT/'licenses/libvita2d.txt'})
     objects=[]
-    sources=SOURCES+['src/vita/draw_worker.c','src/five_jobs.c','src/vita/five_jobs_vita.c','src/five_bundle.c','src/vita/bundle_io.c','src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
+    sources=SOURCES+['src/vita/draw_worker.c','src/five_jobs.c','src/five_mipmap.c','src/vita/five_jobs_vita.c','src/five_bundle.c','src/vita/bundle_io.c','src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
     for source in sources:
         obj=OUT/(Path(source).stem+'.o')
         run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',

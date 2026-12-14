@@ -16,7 +16,7 @@ def main():
         if (any(r[k] for k in ('frame_errors','resource_errors','stream_errors','feature_errors','uniform_overflows'))
                 or t['errors'] or t['gaps'] or t['misses'] or t['pending']>4 or not r['draw_calls']
                 or t['hd']+t['lod']+t['slod']!=49 or min(t['hd'],t['lod'],t['slod'])<1
-                or t['mesh']>768*1024 or t['texture']>256*1024 or r['stream_used']>384*1024):
+                or t['mesh']>768*1024 or t['texture']>512*1024 or r['stream_used']>384*1024):
             raise ValueError(r)
     for a,b in zip(rows,rows[1:]):
         if b['terrain']['queries']<=a['terrain']['queries'] or b['waits']<=a['waits']:

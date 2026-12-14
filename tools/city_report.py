@@ -3,6 +3,8 @@ import json
 from statistics import median
 from PIL import Image
 from build import OUT
+# 256x256 RGBA atlas with its mip chain (rows padded to 8 px), page rounded.
+ATLAS_BYTES=352256
 
 def main():
     run=json.loads((OUT/'benchmark-city-immediate.json').read_text())
@@ -17,9 +19,9 @@ def main():
         if (any(s[k] for k in ('frame_errors','resource_errors','stream_errors','feature_errors','uniform_overflows'))
             or c['errors'] or c['missing'] or c['blocked'] or c['pending']>4
             or c['hd']+c['lod']+c['slod']!=c['pages'] or not s['draw_calls']
-            or c['peak_mesh']>12*1024*1024 or c['peak_texture']>1024*1024
+            or c['peak_mesh']>12*1024*1024 or c['peak_texture']>2*1024*1024
             or s['stream_used']>2*1024*1024 or c['mesh']!=s['mesh_bytes']
-            or c['texture']!=c['atlases']*256*256*4):
+            or c['texture']!=c['atlases']*ATLAS_BYTES):
             raise ValueError(('Budget or streaming failure',s))
         if s['sample']>1:
             if (c['steps']<=previous or c['steps']!=5*c['walls'] or c['ceilings']!=2*c['walls']

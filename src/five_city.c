@@ -82,7 +82,7 @@ static unsigned find_atlas(FiveCity *c,FiveCityPage *p){
 }
 static int open_atlas(FiveCity *c,FiveCityPage *p,const void *data){
     FiveCityRecord *r=&p->record;
-    unsigned size=aligned(r->atlas.bytes),i=0;
+    unsigned size=five_texture_memory(r->side,r->side),i=0;
     while(i<FIVE_CITY_ATLASES&&c->atlases[i].refs)i++;
     if(i==FIVE_CITY_ATLASES||size>c->desc.texture_budget-c->stats.texture_bytes)return 0;
     FiveTexture tex=five_texture_rgba(r->side,r->side,data);
@@ -147,7 +147,7 @@ static int fits(const FiveCity *c,const FiveCityPage *p){
     if(p->phase==GEOMETRY)
         return aligned(p->record.levels[p->requested].bytes-16)<=c->desc.mesh_budget-c->stats.mesh_bytes;
     if(p->phase==ATLAS)
-        return c->stats.atlases<FIVE_CITY_ATLASES&&aligned(p->record.atlas.bytes)<=c->desc.texture_budget-c->stats.texture_bytes;
+        return c->stats.atlases<FIVE_CITY_ATLASES&&five_texture_memory(p->record.side,p->record.side)<=c->desc.texture_budget-c->stats.texture_bytes;
     return 1;
 }
 static void advance(FiveCity *c,FiveCityPage *p,unsigned *uploaded){

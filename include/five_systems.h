@@ -47,6 +47,14 @@ typedef struct {FiveVec3 direction;float ambient[3],color[3];} FiveLighting;
 FiveTexture five_texture_bc(unsigned width,unsigned height,unsigned dxt,const void *blocks,unsigned bytes);
 FiveMesh five_surface_compact(const FiveSurfaceVertex *vertices,unsigned count,const uint16_t *indices,unsigned index_count);
 FiveTexture five_texture_rgba(unsigned width,unsigned height,const uint32_t *pixels);
+/* Mipmaps: power-of-two RGBA and PNG textures with sides of at least 8 pixels
+ * get a full chain (down to 4 pixels) and trilinear filtering. Enabled by
+ * default; the setting applies to textures created afterwards. BC textures
+ * keep a single level. */
+void five_texture_mipmaps(int enabled);
+/* Page-rounded bytes the engine allocates for an RGBA texture of this size
+ * under the current setting, for streaming budgets. */
+unsigned five_texture_memory(unsigned width,unsigned height);
 FiveTexture five_texture_from_memory(const void *png,size_t bytes);
 FiveMaterial five_material_create(const FiveMaterialDesc *description);
 void five_material_destroy(FiveMaterial material);

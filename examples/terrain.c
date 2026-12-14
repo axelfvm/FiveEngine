@@ -49,7 +49,7 @@ static int load(void *user){
     }
     FiveTerrainDesc d={.file="terrain.bin",.tiles=tiles,.columns=WIDTH,.rows=WIDTH,
         .subdivisions=32,.size=400,.near_distance=150,.mid_distance=630,.hysteresis=50,
-        .mesh_budget=768*1024,.texture_budget=256*1024,.upload_bytes=65536};
+        .mesh_budget=768*1024,.texture_budget=512*1024,.upload_bytes=65536};
     if(!five_terrain_init(&terrain,&world,&d))return 0;
     walker=(FiveCharacter){.position={4800,0,5100},.radius=.4f,.height=1.8f,.grounded=1};
     if(!five_debug_start(31338,"ux0:data/fiveengine"))return 0;

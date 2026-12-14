@@ -5,6 +5,7 @@
 #include "internal/content.h"
 #include "internal/mixer.h"
 #include "internal/jobs.h"
+#include "internal/mipmap.h"
 #include "five_jobs.h"
 #include <math.h>
 #include <string.h>
@@ -278,6 +279,24 @@ static int test_jobs(void){
     CHECK(s.submitted==3+400+FIVE_JOB_CAPACITY&&s.executed==s.submitted&&s.helped==s.executed&&s.rejected==1&&s.peak==FIVE_JOB_CAPACITY&&!s.workers);
     return 0;
 }
+static uint32_t mip_src[16*8];static uint32_t mip_out[1024];
+static int test_mipmaps(void){
+    CHECK(five_mip_levels(256,256)==7&&five_mip_levels(16,8)==2&&five_mip_levels(8,8)==2);
+    CHECK(five_mip_levels(4,4)==1&&five_mip_levels(48,48)==1&&five_mip_levels(64,4)==1);
+    /* Rows are padded to 8 pixels: 16x8 + 8x4. */
+    CHECK(five_mip_chain_bytes(16,8,2)==16*8*4+8*4*4&&five_mip_chain_bytes(8,8,2)==8*8*4+8*4*4);
+    for(unsigned i=0;i<16*8;i++)mip_src[i]=(i%16<8)?0xff0000ffu:0x80ffffffu;
+    mip_src[0]=0x01020304u;mip_src[1]=0x05060708u;mip_src[16]=0x090a0b0cu;mip_src[17]=0x0d0e0f10u;
+    five_mip_build(mip_src,16,8,2,mip_out);
+    CHECK(mip_out[0]==0x01020304u&&mip_out[17]==mip_src[17]&&mip_out[16+15]==mip_src[16+15]);
+    const uint32_t *level1=mip_out+16*8;
+    /* Rounded per-channel mean of the four source texels. */
+    CHECK(level1[0]==0x0708090au);
+    CHECK(level1[3]==0xff0000ffu&&level1[4]==0x80ffffffu&&level1[8*3+7]==0x80ffffffu);
+    five_texture_mipmaps(0);CHECK(five_texture_memory(256,256)==256*256*4&&five_texture_memory(16,16)==4096);
+    five_texture_mipmaps(1);CHECK(five_texture_memory(256,256)==((256u*256*4+128u*128*4+64u*64*4+32u*32*4+16u*16*4+8u*8*4+8u*4*4+4095u)&~4095u));
+    return 0;
+}
 int test_systems(void){
     FiveWorld world;five_world_init(&world);FiveMat4 identity=five_identity();
     FiveObject object={.transform=identity,.mesh=1,.material=1,.bounds={{-.1f,-.1f,-.1f},{.1f,.1f,.1f}}};
@@ -349,5 +368,6 @@ int test_systems(void){
     { int scale=test_scale();if(scale)return scale; }
     { int inst=test_instancing();if(inst)return inst; }
     { int jobs=test_jobs();if(jobs)return jobs; }
+    { int mips=test_mipmaps();if(mips)return mips; }
     int status=test_terrain(&world);return status?status:test_city(&world);
 }

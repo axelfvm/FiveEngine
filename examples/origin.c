@@ -58,7 +58,7 @@ static int load(void *user){
     FiveCityDesc desc={.file="city.bin",.columns=64,.rows=64,.size=400,
         .origin=five_origin_local(&origin,0,0,0),
         .near_distance=175,.mid_distance=625,.hysteresis=48,
-        .mesh_budget=12*1024*1024,.texture_budget=1024*1024,.upload_bytes=320*1024};
+        .mesh_budget=12*1024*1024,.texture_budget=2*1024*1024,.upload_bytes=320*1024};
     five_world_init(&world);
     FiveLighting sun={{.55f,1,.32f},{.48f,.51f,.56f},{.71f,.65f,.53f}};
     street=(FiveCharacter){.position={local_x(START_X),0,local_z(ROUTE_Z)},.radius=.5f,.height=2,.grounded=1};

@@ -111,7 +111,7 @@ def check(raw,files,source_dir=None):
         run('arm-vita-eabi-gcc','-O2','-fno-builtin','-std=c11','-nostartfiles',
             '-Wl,-Ttext=0x100000','-Wl,-e,probe','-Iinclude','-Isrc','tests/bundle.c','tests/runtime.c',
             '-ffunction-sections','-Wl,--gc-sections','src/five_city.c','src/five_content.c',
-            'src/five_world.c','src/five_math.c','src/five_bundle.c','src/five_environment.c','-lm','-lc','-o',elf)
+            'src/five_world.c','src/five_math.c','src/five_bundle.c','src/five_mipmap.c','src/five_environment.c','-lm','-lc','-o',elf)
         data=elf.read_bytes()
     arm=Uc(UC_ARCH_ARM,UC_MODE_ARM)
     arm.mem_map(0x100000,0x1000000)

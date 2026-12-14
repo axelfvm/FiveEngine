@@ -5,6 +5,7 @@
 #include "internal/environment.h"
 #include "hdr_backend.h"
 #include "frame_buffers.h"
+#include "internal/mipmap.h"
 #include <vita2d.h>
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
@@ -87,10 +88,38 @@ void five_mesh_draw(FiveMesh handle,const FiveMat4 *mvp){
     if(failed){error();return;}
     stats.draw_calls++;stats.triangles+=meshes[i].count/3;
 }
+/* Mipmapped linear RGBA8 texture, or NULL when the size has no chain, the
+ * setting is off, or allocation fails (callers then keep a single level). */
+static vita2d_texture *mip_texture(const uint32_t *pixels,unsigned w,unsigned h){
+    unsigned levels=five_texture_mipmaps_enabled()?five_mip_levels(w,h):1;
+    if(levels<2)return NULL;
+    size_t bytes=five_mip_chain_bytes(w,h,levels);unsigned row=((w+7u)&~7u)*4u;
+    unsigned rows=(unsigned)((bytes+row-1)/row);
+    if(rows>4096)return NULL;
+    vita2d_texture *t=vita2d_create_empty_texture(w,rows);if(!t)return NULL;
+    void *data=vita2d_texture_get_datap(t);five_mip_build(pixels,w,h,levels,data);
+    if(sceGxmTextureInitLinear(&t->gxm_tex,data,SCE_GXM_TEXTURE_FORMAT_A8B8G8R8,w,h,levels)<0){vita2d_free_texture(t);return NULL;}
+    sceGxmTextureSetMinFilter(&t->gxm_tex,SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMagFilter(&t->gxm_tex,SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMipFilter(&t->gxm_tex,SCE_GXM_TEXTURE_MIP_FILTER_ENABLED);
+    return t;
+}
+/* Replaces a decoded single-level RGBA8 texture by its mipmapped copy. */
+static vita2d_texture *mipmap_loaded(vita2d_texture *t){
+    unsigned w=vita2d_texture_get_width(t),h=vita2d_texture_get_height(t);
+    if(vita2d_texture_get_format(t)!=SCE_GXM_TEXTURE_FORMAT_A8B8G8R8||five_mip_levels(w,h)<2||!five_texture_mipmaps_enabled())return t;
+    uint32_t *pixels=malloc((size_t)w*h*4);if(!pixels)return t;
+    const unsigned char *src=vita2d_texture_get_datap(t);unsigned stride=vita2d_texture_get_stride(t);
+    for(unsigned y=0;y<h;y++)memcpy(pixels+(size_t)y*w,src+(size_t)y*stride,w*4);
+    vita2d_texture *m=mip_texture(pixels,w,h);free(pixels);
+    if(!m)return t;
+    vita2d_free_texture(t);return m;
+}
 FiveTexture five_texture_load(const char *name){
     char path[512];if(!initialized||drawing||!five_data_path(path,sizeof path,config.data_root,name)){error();return 0;}
     unsigned i=0;while(i<RESOURCE_CAPACITY&&textures[i].texture)i++;if(i==RESOURCE_CAPACITY){error();return 0;}
     vita2d_texture *texture=vita2d_load_PNG_file(path);if(!texture){error();return 0;}
+    texture=mipmap_loaded(texture);
     textures[i].texture=texture;textures[i].references=0;textures[i].generation=generation(textures[i].generation);return (textures[i].generation<<8)|(i+1);
 }
 void five_texture_destroy(FiveTexture handle){
