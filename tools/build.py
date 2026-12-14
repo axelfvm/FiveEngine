@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get('VITASDK', ROOT.parent / 'Tools/vitasdk'))
 OUT = ROOT / 'build'
 PACKAGE = OUT / 'sandbox.vpk'  # Disposable validation package, never a release copy.
-SOURCES = ['src/five_math.c','src/five_animation.c','src/five_world.c','src/five_navigation.c','src/five_mixer.c','src/vita/five_vita.c','src/vita/frame_buffers.c','src/vita/five_hdr.c','src/vita/five_audio.c','src/vita/five_stream.c','src/vita/five_debug.c','src/vita/five_assets.c']
+SOURCES = ['src/five_math.c','src/five_animation.c','src/five_world.c','src/five_navigation.c','src/five_mixer.c','src/vita/five_vita.c','src/vita/frame_buffers.c','src/vita/five_hdr.c','src/vita/five_audio.c','src/vita/five_stream.c','src/vita/five_debug.c','src/vita/five_assets.c','src/vita/five_profile.c','src/five_profile_math.c']
 WRAPS = ['vita2d_pool_malloc','vita2d_pool_memalign','vita2d_pool_reset',
          'vita2d_pool_free_space','vita2d_start_drawing','sceGxmEndScene']
 

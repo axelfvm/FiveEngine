@@ -338,3 +338,22 @@ sombras ou animação. Não extrapole o FPS para uma cidade ou para hardware rea
 O campo render_ms inclui fence_ms e submit_ms. Os valores não medem tempo
 exclusivo de execução na GPU. A soma das medianas pode divergir da mediana
 do tempo total.
+
+## Perfil sob demanda (Vita)
+
+Desligado por padrão. Numa build debug, crie um arquivo vazio `five-profile.flag` no `data_root` e reinicie o app para gravar 30 segundos em `profile.jsonl`, na mesma pasta. Retire o marcador para desativar na próxima abertura. Para controle pelo app, use `#include "five_profile.h"` e `five_profile_start(30000)` no carregamento ou no update; `five_profile_stop()` interrompe (mantém as janelas completas), e `five_profile_latest(&sample)` lê a última janela. O servidor de diagnóstico, se ligado pelo app, também expõe o último perfil em `/status`. Não há comando remoto novo nem alteração de clocks.
+
+Cada janela inclui timestamps monotônicos do kernel, PID, quadros concluídos pelo loop, média/p95 aproximado por faixas de 1 ms (limite superior) e máximo do frame, update, espera por slots, submissão, espera do pós-processamento (já incluída na submissão), apresentação, intervalo entre quadros, picos de draws/triângulos/malhas, erros e memória livre por tipo. Os tempos de estágio são tempo de parede na CPU, não tempo agendado de CPU nem execução da GPU. A memória livre reporta somente o que a API do sistema devolve ao app, não a RAM física total do console.
+
+`cpu_busy_pct` calcula a ocupação do sistema por núcleo a partir dos deltas dos contadores de ociosidade de `sceKernelGetSystemInfo`. O campo `cpu_valid_mask` indica quais elementos são válidos; erros, núcleo sem leitura, contador congelado ou janela inconsistente produzem `null`. O Vita3K da validação não fornece esses contadores. Frequência, porcentagem ocupada e tempo de espera são grandezas diferentes.
+
+`gpu_busy_pct` fica `null` dentro do jogo. O SDK público não fornece aqui os contadores de ocupação do SGX. Para medir no console, capture um `.rzlv` com o [gravador Razor](https://github.com/Grarak/psp2-tooling/tree/main/razor) em uma build de laboratório do mesmo app e salve o log da sessão. O relatório offline usa o decodificador local revisado para cruzar as janelas pelo relógio do kernel e PID. Soma a união de atividade TA e 3D, sem duplicar sobreposição, e não extrapola para trechos sem cobertura. A atividade PA é do sistema inteiro, não exclusivamente do PID do jogo. O método não incorpora o gravador externo à biblioteca nem instala módulos.
+
+```powershell
+python -B tools/profile_report.py build/exemplo-profile.jsonl --output build/relatorio.json
+python -B tools/profile_report.py build/exemplo-profile.jsonl --razor build/captura.rzlv --razor-decoder C:/Ferramentas/psp2-tooling/razor/rzlv.py --same-device-boot --output build/relatorio-hardware.json
+```
+
+Opcionalmente, acrescente `--agent build/agent.jsonl` (saída de `performance watch --seconds 30` do `vita-agent-use`) e `--same-device-boot`. O relatório preserva o escopo do agente: CPU do sistema e submissões ao framebuffer, sem rebatizar esse número como FPS da GPU. `--same-device-boot` só deve ser usado se todos os arquivos vierem do mesmo aparelho, sem reinício entre as capturas. Para encontrar gargalos compare o mesmo trecho, resolução, clocks e estado de carregamento; capture imagens separadamente das janelas de medição.
+
+No PC, `python -B -m unittest discover -s tools -p test_profile_report.py` testa o cruzamento (fixtures sintéticas). `tools/test_profile_vita3k.py` verifica a coleta no emulador antes e depois do FXAA. Só o console confirma a disponibilidade das leituras físicas na combinação real de firmware e ferramentas.

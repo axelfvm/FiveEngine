@@ -1,4 +1,5 @@
 #include "internal/cores.h"
+#include "internal/profile.h"
 #include <psp2/kernel/cpu.h>
 #include "five_systems.h"
 #include "internal/platform.h"
@@ -181,7 +182,9 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
     five_cores_detect3();
     config=*settings;stats=(FiveStats){0};if(vita2d_init_advanced(2*1024*1024)<0)return 2;
     initialized=running=1;vita2d_set_vblank_wait(config.fps!=0);vita2d_set_clear_color(config.clear_color);sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    five_profile_reset();
     int loaded=!app->load||app->load(app->user),result=loaded?0:3;
+    if(loaded&&!FIVE_BUILD_RELEASE)five_profile_flag(config.data_root);
     uint64_t previous=sceKernelGetProcessTimeWide(),window=previous,awake=0,update_us=0,render_us=0;uint64_t fences=0,submissions=0,swaps=0,worst=0;
     unsigned frames=0,previous_buttons=0;
     printf("FiveEngine start fps=%u\n",config.fps);
@@ -223,6 +226,7 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         render_us+=submitted-before;submissions+=submitted-ready;
         vita2d_swap_buffers();if(config.fps==30)sceDisplayWaitVblankStart();frames++;stats.frames++;
         uint64_t now=sceKernelGetProcessTimeWide();swaps+=now-submitted;if(now-start>worst)worst=now-start;
+        if(five_profile_active())five_profile_frame(start,before,ready,submitted,now,post_counters.scene_wait_us,&stats);
         if(now-window>=1000000){
             stats.fence_ms=fences/(1000.f*frames);stats.submit_ms=submissions/(1000.f*frames);
             stats.swap_ms=swaps/(1000.f*frames);stats.worst_ms=worst/1000.f;
@@ -233,7 +237,7 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         }
     }
     frame_buffers_wait_idle();if(app->unload)app->unload(app->user);
-    five_debug_shutdown();five_stream_shutdown();five_audio_shutdown();five_shadow_configure(NULL);hdr_shutdown();post_shutdown();
+    five_profile_reset();five_debug_shutdown();five_stream_shutdown();five_audio_shutdown();five_shadow_configure(NULL);hdr_shutdown();post_shutdown();
     for(unsigned i=0;i<RESOURCE_CAPACITY;i++)if(materials[i].live)five_material_destroy((materials[i].generation<<8)|(i+1));
     surface_shutdown();
     for(unsigned i=0;i<RESOURCE_CAPACITY;i++){

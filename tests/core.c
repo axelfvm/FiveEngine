@@ -9,7 +9,9 @@ void _free_vita_newlib(void){}
 int test_frames(void);
 int test_systems(void);
 int test_environment(void);
+int test_profile(void);
 int test_main(void){
+    int profile_line=test_profile();if(profile_line)return profile_line;
     FiveMat4 a=five_translation((FiveVec3){2,3,4}),b=five_multiply(a,five_identity());
     CHECK(b.m[12]==2&&b.m[13]==3&&b.m[14]==4);
     b=five_multiply(a,five_translation((FiveVec3){-2,1,3}));CHECK(b.m[12]==0&&b.m[13]==4&&b.m[14]==7);
