@@ -6,6 +6,7 @@
 #include "five_terrain.h"
 #include "five_city.h"
 #include "frame_buffers.h"
+#include "gpu_pool.h"
 #include "internal/platform.h"
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/processmgr.h>
@@ -31,28 +32,34 @@ void five_debug_publish(const FiveStats *frame){
     if(n<0||n>=(int)sizeof json)return;
     FiveRenderFeaturesStats r=five_render_features_stats();
     int extra=snprintf(json+n-1,sizeof(json)-n+1,",\"shadow_updates\":%u,\"shadow_draws\":%u,\"skin_draws\":%u,\"water_draws\":%u,\"local_lights\":%u,\"shadow_bytes\":%u,\"feature_errors\":%u,\"solid_draws\":%u,\"prepared_draws\":%u,\"basic_draws\":%u}",r.shadow_updates,r.shadow_draws,r.skin_draws,r.water_draws,r.local_lights,r.shadow_bytes,r.errors,r.solid_draws,r.prepared_draws,r.basic_draws);
-    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;
+    n+=extra-1;
     FiveContentStats c=five_content_stats();
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"logic_actors\":%u,\"logic_behaviors\":%u,\"logic_timers\":%u,\"logic_events_queued\":%u,\"logic_events_delivered\":%u,\"logic_events_dropped\":%u,\"logic_callbacks\":%u,\"logic_init_failures\":%u,\"scene_colliders\":%u}",c.actors,c.behaviors,c.timers,c.event_queue,c.events_delivered,c.event_drops,c.behavior_calls,c.behavior_failures,c.colliders);
-    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;
+    n+=extra-1;
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"projects\":%u,\"scenes\":%u,\"scenes_loading\":%u,\"scenes_ready\":%u,\"content_errors\":%u,\"content_mesh_bytes\":%u,\"content_texture_bytes\":%u,\"content_audio_bytes\":%u,\"content_last_error\":%u}",c.projects,c.scenes,c.loading,c.ready,c.errors,c.mesh_bytes,c.texture_bytes,c.audio_bytes,c.last_error);
-    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;
+    n+=extra-1;
     FrameBufferStats b=frame_buffers_stats();
     extra=snprintf(json+n-1,sizeof(json)-n+1,",\"fence_ms\":%.3f,\"submit_ms\":%.3f,\"swap_ms\":%.3f,\"worst_ms\":%.3f,\"material_hits\":%u,\"matrix_hits\":%u,\"uniform_peak\":%u,\"uniform_overflows\":%u,\"waits\":%u,\"drains\":%u,\"retired\":%u,\"reclaimed\":%u,\"forced\":%u,\"frame_errors\":%u}",
         frame->fence_ms,frame->submit_ms,frame->swap_ms,frame->worst_ms,frame->material_hits,frame->matrix_hits,b.uniform_peak,b.uniform_overflows,b.waits,b.drains,b.retired,b.reclaimed,b.forced,b.errors);
-    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;
+    n+=extra-1;
     /* Free memory per type: shows whether the expanded budget is active. */
     SceKernelFreeMemorySizeInfo mem={.size=sizeof mem};
     if(sceKernelGetFreeMemorySize(&mem)<0)mem=(SceKernelFreeMemorySizeInfo){0};
-    extra=snprintf(json+n-1,sizeof(json)-n+1,",\"free_user\":%d,\"free_cdram\":%d,\"free_phycont\":%d,\"cores_main\":%u,\"cores_jobs\":%u,\"cores_stream\":%u,\"cores_audio\":%u,\"main_pinned\":%d,\"core3\":%d,\"release\":%d,\"build\":\"%s\"}",
-        mem.size_user,mem.size_cdram,mem.size_phycont,five_cores_take(FIVE_CORE_MAIN),five_cores_take(FIVE_CORE_JOBS),five_cores_take(FIVE_CORE_STREAM),five_cores_take(FIVE_CORE_AUDIO),five_runtime_main_pinned(),five_runtime_info().core3,five_runtime_info().release,five_runtime_info().version);
-    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+    extra=snprintf(json+n-1,sizeof(json)-n+1,",\"free_user\":%d,\"free_cdram\":%d,\"free_phycont\":%d,\"cores_main\":%u,\"cores_jobs\":%u,\"cores_stream\":%u,\"cores_audio\":%u,\"main_pinned\":%d,\"core3\":%d,\"release\":%d,\"build\":\"%s\",\"mesh_pool_bytes\":%u,\"mesh_pool_used\":%u,\"mesh_pool_peak\":%u,\"mesh_pool_fallbacks\":%u}",
+        mem.size_user,mem.size_cdram,mem.size_phycont,five_cores_take(FIVE_CORE_MAIN),five_cores_take(FIVE_CORE_JOBS),five_cores_take(FIVE_CORE_STREAM),five_cores_take(FIVE_CORE_AUDIO),five_runtime_main_pinned(),five_runtime_info().core3,five_runtime_info().release,five_runtime_info().version,gpu_pool_stats().bytes,gpu_pool_stats().used,gpu_pool_stats().peak,gpu_pool_stats().fallbacks);
+    if(extra<0||extra>=(int)(sizeof(json)-n+1))return;
+    n+=extra-1;
     FiveTerrainStats terrain=five_terrain_stats();
     if(terrain.queries||terrain.coarse||terrain.errors||terrain.gaps){
         extra=snprintf(json+n-1,sizeof(json)-n+1,",\"terrain\":{\"hd\":%u,\"lod\":%u,\"slod\":%u,\"pending\":%u,\"mesh\":%u,\"texture\":%u,\"changes\":%u,\"loads\":%u,\"evictions\":%u,\"blocked\":%u,\"errors\":%u,\"gaps\":%u,\"queries\":%u,\"misses\":%u}}",
             terrain.hd,terrain.lod,terrain.coarse,terrain.pending,terrain.mesh_bytes,terrain.texture_bytes,
             terrain.changes,terrain.loads,terrain.evictions,terrain.blocked,terrain.errors,terrain.gaps,terrain.queries,terrain.misses);
-        if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+        if(extra<0||extra>=(int)(sizeof(json)-n+1))return;
+        n+=extra-1;
     }
     FiveCityStats city=five_city_stats();
     if(city.reads||city.errors){
@@ -60,7 +67,8 @@ void five_debug_publish(const FiveStats *frame){
             city.pages,city.hd,city.lod,city.slod,city.atlases,city.mesh_bytes,city.texture_bytes,city.peak_mesh,city.peak_texture,
             city.pending,city.reads,city.swaps,city.evictions,city.atlas_loads,city.atlas_hits,city.errors,city.blocked,
             city.buildings,city.props,city.trees,city.steps,city.contacts,city.ceilings,city.walls,city.missing);
-        if(extra<0||extra>=(int)(sizeof(json)-n+1))return;n+=extra-1;
+        if(extra<0||extra>=(int)(sizeof(json)-n+1))return;
+        n+=extra-1;
     }
     char profile[1024];
     if(five_profile_json(profile,sizeof profile)){

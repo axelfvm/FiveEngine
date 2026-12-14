@@ -51,19 +51,22 @@ static int opaque_block(const unsigned char *p,unsigned code,uint32_t *dst,unsig
     return 1;
 }
 static int decode_dds(const FiveBundleComponent *c,unsigned texture,unsigned level,unsigned mip,
-                      unsigned id,const FiveBundleWorkspace *w,unsigned *width,unsigned *height,unsigned *native){
+                      unsigned id,const FiveBundleWorkspace *w,unsigned *width,unsigned *height,unsigned *native,
+                      unsigned gather_to,unsigned *levels){
     const Doc *b=&c->footer;
     unsigned chunks=group(b,lookup(b,texture,"dds",0),"bytes"),n=0,from=128,to=UINT32_MAX;
     unsigned fields_id=fields(b,level,"Level",4),mw=0,mh=0;
     if(level&&(!fields_id||!number(b,item(b,fields_id,0),&mw)||!number(b,item(b,fields_id,1),&mh)||
        !number(b,item(b,fields_id,2),&from)||!number(b,item(b,fields_id,3),&to)||from<128||from>=to))return 0;
+    /* Native BC chains also need the following levels, contiguous after this one. */
+    unsigned limit=gather_to>to?gather_to:to;*levels=1;
     DdsSlices s={0};
     FOR_CHILD(b,chunks,i){
         char part[65];unsigned offset,bytes;
         if(!hash(b,i)||!string(b,i,part,sizeof part))return 0;
         unsigned pair=get(b,1,part);
         if(!pair||!number(b,pair+1,&offset)||!number(b,pair+2,&bytes)||bytes>UINT32_MAX-n)return 0;
-        if(n<128||(n<to&&n+bytes>from)){
+        if(n<128||(n<limit&&n+bytes>from)){
             if(s.count==FIVE_BUNDLE_READS)return 0;
             s.start[s.count]=n;s.size[s.count]=bytes;
             s.data[s.count++]=range_bytes(c,offset,bytes,0,i);
@@ -100,7 +103,11 @@ static int decode_dds(const FiveBundleComponent *c,unsigned texture,unsigned lev
     if(pos!=n||x>2048||h>2048||x*h>w->pixel_capacity)return 0;
     if(code&&c->owner&&c->owner->grid.native_bc&&x>=4&&h>=4&&!(x&(x-1))&&!(h&(h-1))){
         unsigned char *dst=(unsigned char *)w->pixels;
-        unsigned length=(x/4)*(h/4)*block;
+        unsigned length=(x/4)*(h/4)*block,chain=1,lx=x/2,lh=h/2,end=limit<n?limit:n;
+        while(mip+chain<count&&lx>=16&&lh>=16&&from+length+(lx/4)*(lh/4)*block<=end){
+            length+=(lx/4)*(lh/4)*block;chain++;lx/=2;lh/=2;
+        }
+        *levels=chain;
         for(unsigned off=0;off<length;off+=block){
             p=dds_at(&s,from+off,block,tmp);
             uint32_t check[16];

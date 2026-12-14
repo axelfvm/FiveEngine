@@ -184,6 +184,7 @@ static unsigned layer_mask,layer_calls,layer_triangles,layer_errors;
 #include "district_layers.inc"
 #endif
 static int load(void *user){
+    (void)user;
     FiveBundle catalog;
     FiveLighting sun={{.55f,1,.32f},{.56f,.58f,.62f},{.65f,.60f,.54f}};
     five_world_init(&world);
@@ -217,6 +218,7 @@ static int load(void *user){
            five_debug_start(31338,"ux0:data/fiveengine");
 }
 static void update(void *user,const FiveInput *input,float dt){
+    (void)user;(void)input;(void)dt;
     uint64_t now=sceKernelGetProcessTimeWide();
     if(last){
         unsigned us=(unsigned)(now-last);
@@ -358,6 +360,7 @@ static int fixed_load(const FiveDrawList *list){
     return !extras||extra_draw(st);
 }
 static void draw(void *user){
+    (void)user;
     uint64_t before=sceKernelGetProcessTimeWide();
     const FiveDrawList *list=worker?five_draw_worker_finish(worker):&serial;
     wait_us+=sceKernelGetProcessTimeWide()-before;
@@ -373,6 +376,7 @@ static void draw(void *user){
 #endif
 }
 static void unload(void *user){
+    (void)user;
 #ifdef DISTRICT_LAYERS
     layers_unload();
 #endif

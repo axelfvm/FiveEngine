@@ -25,7 +25,8 @@ int five_water_sample(const FiveWaterConfig *c,float time,float x,float z,float 
     for(unsigned i=0;i<c->wave_count;i++){
         const FiveWave *w=c->waves+i;float inverse=1/sqrtf(w->direction_x*w->direction_x+w->direction_z*w->direction_z),k=6.283185307f/w->wavelength;
         float a=w->direction_x*inverse,b=w->direction_z*inverse,p=k*(a*(x-c->center.x)+b*(z-c->center.z))+w->speed*time+w->phase;
-        if(!isfinite(p))return 0;h+=w->amplitude*sinf(p);float derivative=w->amplitude*k*cosf(p);dx+=derivative*a;dz+=derivative*b;
+        if(!isfinite(p))return 0;
+        h+=w->amplitude*sinf(p);float derivative=w->amplitude*k*cosf(p);dx+=derivative*a;dz+=derivative*b;
     }
     float n=sqrtf(1+dx*dx+dz*dz);if(!isfinite(h)||!isfinite(n))return 0;
     *height=h;*normal=(FiveVec3){-dx/n,1/n,-dz/n};return 1;
@@ -47,7 +48,8 @@ int five_climate_blend(const FiveClimateKey *a,const FiveClimateKey *b,float t,F
     for(unsigned i=0;i<3;i++){c.lighting.ambient[i]=lerp(a->lighting.ambient[i],b->lighting.ambient[i],t);c.lighting.color[i]=lerp(a->lighting.color[i],b->lighting.color[i],t);c.fog[i]=lerp(a->fog[i],b->fog[i],t);}
     c.fog_density=lerp(a->fog_density,b->fog_density,t);c.wind_x=lerp(a->wind_x,b->wind_x,t);c.wind_z=lerp(a->wind_z,b->wind_z,t);
     c.rain=lerp(a->rain,b->rain,t);c.temperature=lerp(a->temperature,b->temperature,t);c.exposure_bias=lerp(a->exposure_bias,b->exposure_bias,t);
-    if(!five_climate_valid(&c))return 0;*out=c;return 1;
+    if(!five_climate_valid(&c))return 0;
+    *out=c;return 1;
 }
 int five_climate_sample(const FiveClimateKey *keys,unsigned n,float hour,FiveClimateKey *out){
     if(!keys||!out||!n||n>64||!isfinite(hour))return 0;
@@ -55,8 +57,10 @@ int five_climate_sample(const FiveClimateKey *keys,unsigned n,float hour,FiveCli
     hour=fmodf(hour,24);if(hour<0)hour+=24;
     unsigned a=n-1,b=0;float start=keys[a].hour,end=keys[0].hour+24,h=hour;
     for(unsigned i=0;i+1<n;i++)if(hour>=keys[i].hour&&hour<keys[i+1].hour){a=i;b=i+1;start=keys[a].hour;end=keys[b].hour;break;}
-    if(h<start)h+=24;float t=n==1?0:(h-start)/(end-start);
-    if(!five_climate_blend(keys+a,keys+b,t,out))return 0;out->hour=hour;return 1;
+    if(h<start)h+=24;
+    float t=n==1?0:(h-start)/(end-start);
+    if(!five_climate_blend(keys+a,keys+b,t,out))return 0;
+    out->hour=hour;return 1;
 }
 int five_climate_transition(FiveClimateTransition *s,const FiveClimateKey *target,float seconds){
     if(!s||!five_climate_valid(&s->current)||!five_climate_valid(target)||!isfinite(seconds)||seconds<0)return 0;
@@ -65,5 +69,6 @@ int five_climate_transition(FiveClimateTransition *s,const FiveClimateKey *targe
 int five_climate_step(FiveClimateTransition *s,float dt){
     if(!s||!isfinite(dt)||dt<0||!isfinite(s->duration)||s->duration<0||!isfinite(s->elapsed)||s->elapsed<0)return 0;
     float elapsed=fminf(s->duration,s->elapsed+dt);FiveClimateKey c;
-    if(!five_climate_blend(&s->from,&s->to,s->duration?elapsed/s->duration:1,&c))return 0;s->elapsed=elapsed;s->current=c;return 1;
+    if(!five_climate_blend(&s->from,&s->to,s->duration?elapsed/s->duration:1,&c))return 0;
+    s->elapsed=elapsed;s->current=c;return 1;
 }

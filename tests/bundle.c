@@ -60,6 +60,12 @@ FiveTexture five_texture_bc(unsigned w,unsigned h,unsigned dxt,const void *p,uns
     if(n!=w*h/(dxt==1?2:1)||!p)return 0;
     tracked++;return 2;
 }
+static unsigned bc_levels_seen;
+FiveTexture five_texture_bc_levels(unsigned w,unsigned h,unsigned dxt,const void *p,unsigned n,unsigned levels){
+    unsigned total=0;for(unsigned l=0;l<levels;l++)total+=((w>>l)/4)*((h>>l)/4)*(dxt==1?8:16);
+    if(!levels||n!=total||!p)return 0;
+    bc_levels_seen=levels;tracked++;return 2;
+}
 void five_mesh_destroy(FiveMesh m){if(m==2)tracked--;}
 FiveTexture five_texture_rgba(unsigned w,unsigned h,const uint32_t *p){if(((w==2&&h==2)||mip_test)&&p){tracked++;return 2;}return w&&h&&p;}
 void five_texture_destroy(FiveTexture t){if(t==2)tracked--;}

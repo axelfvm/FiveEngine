@@ -220,6 +220,18 @@ que cruzam um plano usam o teste exato da caixa, então o resultado é idêntico
 ao teste exato. A lista é ordenada por heapsort (O(n log n), sem memória extra)
 e as partições do draw worker são mescladas em tempo linear.
 
+LOD automático: `lod_meshes[k]` substitui `mesh` a partir de `lod_ranges[k]`
+metros (crescentes; zero encerra a lista). O culling grava a malha escolhida
+em `FiveDrawList.meshes`, usada no envio, no agrupamento por estado, no
+instancing e nos desenhos pré-computados. A sombra usa a malha base. Não há
+histerese: um objeto exatamente no limite pode alternar entre quadros.
+
+Instancing automático: `five_world_auto_instance(world, mínimo)`, chamado fora
+do desenho, troca toda malha rígida (base ou LOD) usada por pelo menos
+`mínimo` objetos sem pose pela sua versão instanciada
+(`five_mesh_instanced_twin`, criada uma vez e destruída com a original). O
+envio passa a agrupar esses objetos. Chame de novo após adicionar objetos.
+
 `five_world_set_order` escolhe a ordem dos opacos. `FIVE_ORDER_DISTANCE`
 (padrão) desenha de perto para longe. `FIVE_ORDER_STATE` agrupa por material,
 depois malha, depois distância, reduzindo trocas de estado; na GPU tile-based

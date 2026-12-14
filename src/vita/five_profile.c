@@ -41,7 +41,16 @@ static FiveCpuReading read_cpu(void){
 /* One producer and one consumer. A full 120-second capture fits even if
  * storage stalls. Sessions share the writer until the runtime shuts down. */
 enum { LOG_CAPACITY=128 };
-typedef struct { FiveProfileSample sample; unsigned active; } LogEntry;
+#ifdef FIVE_HARDWARE_DEBUG
+#include "hardware_debug.inc"
+#endif
+typedef struct {
+    FiveProfileSample sample;
+    unsigned active;
+#ifdef FIVE_HARDWARE_DEBUG
+    HardwareReading hw;
+#endif
+} LogEntry;
 static struct {
     LogEntry entries[LOG_CAPACITY];
     atomic_uint head,tail,errors;
@@ -51,9 +60,25 @@ static SceUID log_thread=-1,log_wake=-1;
 static int format_sample(char *out,unsigned size,const FiveProfileSample *s,unsigned active);
 
 static int append_sample(const LogEntry *entry){
-    char text[1024];
+    char text[1536];
     int bytes=format_sample(text,sizeof text,&entry->sample,entry->active);
     if(!bytes)return 0;
+#ifdef FIVE_HARDWARE_DEBUG
+    int cpu=sceKernelGetCpuId();
+    if(cpu>=0&&cpu<4)atomic_fetch_or(&writer_cpus,1u<<cpu);
+    const HardwareReading *h=&entry->hw;
+    const FiveProfileSample *s=&entry->sample;
+    char gpu[16]="null",clock[16]="null";
+    if(h->frames)snprintf(gpu,sizeof gpu,"%u.%02u",h->gpu_bp/100,h->gpu_bp%100);
+    if(h->mhz>0)snprintf(clock,sizeof clock,"%d",h->mhz);
+    int n=snprintf(text+bytes-1,sizeof text-bytes+1,
+        ",\"fps\":%.2f,\"gpu_mhz\":%s,\"razor_frame_busy_pct\":%s,\"razor_frames\":%u,\"razor_result\":%d,"
+        "\"core3\":%u,\"cores_stream\":%u,\"cores_writer\":%u,\"core3_used\":%u,\"log_errors\":%u,\"build\":\"%s\"}",
+        s->frames*1000000.0/(s->end_us-s->begin_us),clock,gpu,h->frames,h->razor_result,
+        h->core3,h->stream_mask,h->writer_mask,((h->stream_mask|h->writer_mask)>>3)&1u,h->errors,FIVE_BUILD_VERSION);
+    if(n<=0||(unsigned)n>=sizeof text-bytes+1)return 0;
+    bytes+=n-1;
+#endif
     FILE *file=fopen(writer.path,"ab");
     if(!file)return 0;
     int written=fprintf(file,"%s\n",text);
@@ -73,7 +98,11 @@ static int log_worker(SceSize size,void *args){
 }
 static void start_writer(void){
     if(log_thread>=0)return;
+#ifdef FIVE_HARDWARE_DEBUG
+    const char *root="ux0:data/fiveengine";
+#else
     const char *root=five_runtime_root();
+#endif
     if(!root||!five_data_path(writer.path,sizeof writer.path,root,"profile.jsonl"))return;
     log_wake=sceKernelCreateSema("FiveProfileWake",0,0,LOG_CAPACITY+1,NULL);
     if(log_wake<0)return;
@@ -84,17 +113,25 @@ static void start_writer(void){
     log_thread=log_wake=-1;
 }
 static void enqueue_sample(const FiveProfileSample *s,unsigned active){
+    LogEntry entry={.sample=*s,.active=active};
+#ifdef FIVE_HARDWARE_DEBUG
+    entry.hw=hardware_window(s);
+    if(!active)hardware_stop();
+#endif
     unsigned head=atomic_load_explicit(&writer.head,memory_order_relaxed);
     if(log_thread<0||head-atomic_load_explicit(&writer.tail,memory_order_acquire)>=LOG_CAPACITY){
         atomic_fetch_add(&writer.errors,1);
         return;
     }
-    writer.entries[head%LOG_CAPACITY]=(LogEntry){*s,active};
+    writer.entries[head%LOG_CAPACITY]=entry;
     atomic_store_explicit(&writer.head,head+1,memory_order_release);
     sceKernelSignalSema(log_wake,1);
 }
 unsigned five_profile_log_errors(void){return atomic_load(&writer.errors);}
 void five_profile_reset(void){
+#ifdef FIVE_HARDWARE_DEBUG
+    hardware_stop();
+#endif
     if(log_thread>=0){
         sceKernelSignalSema(log_wake,1);
         sceKernelWaitThreadEnd(log_thread,NULL,NULL);
@@ -112,6 +149,9 @@ int five_profile_start(unsigned ms){
     memset(&profile,0,sizeof profile);
     profile.pending=ms;
     start_writer();
+#ifdef FIVE_HARDWARE_DEBUG
+    hardware_start();
+#endif
     return 1;
 }
 void five_profile_stop(void){
@@ -161,6 +201,9 @@ void five_profile_flag(const char *root){
 }
 void five_profile_frame(uint64_t start,uint64_t before,uint64_t ready,uint64_t submitted,uint64_t end,
                         unsigned post_wait_us,const FiveStats *stats){
+#ifdef FIVE_HARDWARE_DEBUG
+    gpu_frame();
+#endif
     if(profile.pending){
         profile.initial=read_cpu();profile.live=1;
         profile.until_us=profile.initial.time_us+1000ull*profile.pending;

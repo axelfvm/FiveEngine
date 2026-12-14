@@ -6,6 +6,7 @@
 #include "internal/mixer.h"
 #include "internal/jobs.h"
 #include "internal/mipmap.h"
+#include "internal/pool.h"
 #include "five_jobs.h"
 #include <math.h>
 #include <string.h>
@@ -40,6 +41,7 @@ static unsigned batch_mesh[16],batch_material[16],batch_count[16],batches;static
 int five_render_prepare_list(const FiveDrawList *l){(void)l;return 0;}
 int five_render_draw_prepared(const FiveDrawList *l,unsigned p){(void)l;(void)p;return 0;}
 void five_render_list_end(void){}
+FiveMesh five_mesh_instanced_twin(FiveMesh m){return m>=50&&m<100?m+1000:0;}
 unsigned five_mesh_instances(FiveMesh m){return m>=100?3:0;}
 void five_instanced_draw(FiveMesh m,FiveMaterial t,const FiveMat4 *v,const FiveBone *b,unsigned n){(void)v;
     if(batches<16){batch_mesh[batches]=m;batch_material[batches]=t;batch_count[batches]=n;batch_x[batches]=b[0].m[3];}
@@ -297,6 +299,55 @@ static int test_mipmaps(void){
     five_texture_mipmaps(1);CHECK(five_texture_memory(256,256)==((256u*256*4+128u*128*4+64u*64*4+32u*32*4+16u*16*4+8u*8*4+8u*4*4+4095u)&~4095u));
     return 0;
 }
+static FivePool test_pool;
+static int test_pool_allocator(void){
+    FivePool *p=&test_pool;unsigned a,b,c,d;
+    CHECK(!five_pool_init(p,10000,4096)&&five_pool_init(p,16*4096,4096));
+    CHECK(five_pool_alloc(p,1,&a)&&a==0&&five_pool_alloc(p,4096*2,&b)&&b==4096&&five_pool_alloc(p,4096,&c)&&c==3*4096);
+    CHECK(p->used==4*4096&&p->count==4);
+    /* Freeing the middle block leaves a hole that the next fit reuses. */
+    CHECK(five_pool_free(p,b)&&!five_pool_free(p,b)&&!five_pool_free(p,4095));
+    CHECK(five_pool_alloc(p,4096,&d)&&d==4096&&p->used==3*4096);
+    /* Coalescing: freeing everything returns a single free block. */
+    CHECK(five_pool_free(p,a)&&five_pool_free(p,d)&&five_pool_free(p,c)&&p->count==1&&!p->used&&p->blocks[0].size==16*4096);
+    CHECK(!five_pool_alloc(p,17*4096,&a)&&p->failures==1&&p->peak==4*4096);
+    /* Many small blocks fill the table without corrupting it. */
+    unsigned n=0;while(five_pool_alloc(p,4096,&a))n++;
+    CHECK(n==16&&p->used==16*4096);
+    for(unsigned k=0;k<16;k+=2)CHECK(five_pool_free(p,k*4096));
+    CHECK(!five_pool_alloc(p,2*4096,&a)&&five_pool_alloc(p,4096,&a)&&a==0);
+    return 0;
+}
+static int test_lod_and_auto_instancing(void){
+    FiveWorld *w=&big_world;five_world_init(w);FiveMat4 identity=five_identity();
+    /* Base 2, LOD 3 from 0.3, LOD 4 from 0.6. */
+    for(unsigned i=0;i<3;i++){
+        FiveObject o={.transform=five_translation((FiveVec3){i==0?.1f:i==1?.45f:.8f,0,0}),.mesh=2,.material=1,
+            .bounds={{-.01f,-.01f,-.01f},{.01f,.01f,.01f}},.lod_meshes={3,4},.lod_ranges={.3f,.6f}};
+        CHECK(five_world_add(w,&o));
+    }
+    CHECK(five_draw_prepare(&big_serial,w,&identity,(FiveVec3){0,0,0},NULL,0)&&big_serial.count==3);
+    CHECK(big_serial.meshes[0]==2&&big_serial.meshes[1]==3&&big_serial.meshes[2]==4);
+    draw_count=batches=0;five_world_draw(w,&identity,(FiveVec3){0,0,0});
+    CHECK(draw_count==3&&drawn[0]==2&&drawn[1]==3&&drawn[2]==4);
+    /* A zero range stops the chain; the base mesh stays in use. */
+    w->objects[2].lod_ranges[0]=0;
+    CHECK(five_draw_prepare(&big_serial,w,&identity,(FiveVec3){0,0,0},NULL,0)&&big_serial.meshes[2]==2);
+    /* Automatic instancing: mesh 60 on five objects, 61 on one, LOD 62 on three. */
+    five_world_init(w);
+    for(unsigned i=0;i<6;i++){
+        FiveObject o={.transform=five_translation((FiveVec3){.1f*(i+1),0,0}),.mesh=i<5?60:61,.material=1,
+            .bounds={{-.01f,-.01f,-.01f},{.01f,.01f,.01f}},.lod_meshes={i<3?62:0},.lod_ranges={i<3?50.f:0}};
+        CHECK(five_world_add(w,&o));
+    }
+    CHECK(!five_world_auto_instance(w,1)&&five_world_auto_instance(w,3)==8);
+    CHECK(w->objects[0].mesh==1060&&w->objects[4].mesh==1060&&w->objects[5].mesh==61&&w->objects[1].lod_meshes[0]==1062);
+    /* Twins are instanced meshes already: a second pass changes nothing. */
+    CHECK(five_world_auto_instance(w,3)==0);
+    draw_count=batches=0;five_world_draw(w,&identity,(FiveVec3){0,0,0});
+    CHECK(batches==2&&batch_count[0]==3&&batch_count[1]==2&&draw_count==3);
+    return 0;
+}
 int test_systems(void){
     FiveWorld world;five_world_init(&world);FiveMat4 identity=five_identity();
     FiveObject object={.transform=identity,.mesh=1,.material=1,.bounds={{-.1f,-.1f,-.1f},{.1f,.1f,.1f}}};
@@ -369,5 +420,7 @@ int test_systems(void){
     { int inst=test_instancing();if(inst)return inst; }
     { int jobs=test_jobs();if(jobs)return jobs; }
     { int mips=test_mipmaps();if(mips)return mips; }
+    { int pool=test_pool_allocator();if(pool)return pool; }
+    { int lod=test_lod_and_auto_instancing();if(lod)return lod; }
     int status=test_terrain(&world);return status?status:test_city(&world);
 }

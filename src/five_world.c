@@ -25,6 +25,33 @@ int five_world_set_order(FiveWorld *w,FiveDrawOrder order){
     w->order=order;return 1;
 }
 static int finite3(FiveVec3 v){return isfinite(v.x)&&isfinite(v.y)&&isfinite(v.z);}
+/* Counts uses of each mesh reference, then swaps frequently used rigid
+ * meshes for their instanced twins. Static tables: presenting thread only. */
+unsigned five_world_auto_instance(FiveWorld *w,unsigned min_objects){
+    static FiveMesh seen[FIVE_WORLD_CAPACITY*(1+FIVE_LOD_LEVELS)],twins[FIVE_WORLD_CAPACITY*(1+FIVE_LOD_LEVELS)];
+    static unsigned uses[FIVE_WORLD_CAPACITY*(1+FIVE_LOD_LEVELS)];
+    if(!w||min_objects<2)return 0;
+    unsigned unique=0,replaced=0;
+    for(unsigned i=0;i<FIVE_WORLD_CAPACITY;i++){
+        const FiveObject *o=w->objects+i;if(!o->live||o->pose)continue;
+        for(unsigned k=0;k<=FIVE_LOD_LEVELS;k++){
+            FiveMesh m=k?o->lod_meshes[k-1]:o->mesh;if(!m)continue;
+            unsigned u=0;while(u<unique&&seen[u]!=m)u++;
+            if(u==unique){seen[u]=m;uses[u]=0;twins[u]=0;unique++;}
+            uses[u]++;
+        }
+    }
+    for(unsigned u=0;u<unique;u++)
+        if(uses[u]>=min_objects&&!five_mesh_instances(seen[u]))twins[u]=five_mesh_instanced_twin(seen[u]);
+    for(unsigned i=0;i<FIVE_WORLD_CAPACITY;i++){
+        FiveObject *o=w->objects+i;if(!o->live||o->pose)continue;
+        for(unsigned k=0;k<=FIVE_LOD_LEVELS;k++){
+            FiveMesh *m=k?o->lod_meshes+k-1:&o->mesh;if(!*m)continue;
+            for(unsigned u=0;u<unique;u++)if(seen[u]==*m){if(twins[u]){*m=twins[u];replaced++;}break;}
+        }
+    }
+    return replaced;
+}
 unsigned five_world_rebase(FiveWorld *w,FiveVec3 shift){
     if(!w||!finite3(shift))return 0;
     unsigned moved=0;
@@ -70,7 +97,8 @@ unsigned five_lod_select(float distance,const float *thresholds,unsigned n,unsig
     if(!thresholds||!n||n>32||!isfinite(distance)||distance<0)return n;
     unsigned selected=0;while(selected+1<n&&distance>=thresholds[selected])selected++;
     for(unsigned i=selected;i<n;i++)if(resident&(1u<<i))return i;
-    for(unsigned i=selected;i>0;i--)if(resident&(1u<<(i-1)))return i-1;return n;
+    for(unsigned i=selected;i>0;i--)if(resident&(1u<<(i-1)))return i-1;
+    return n;
 }
 #include "internal/visibility.h"
 /* A convex opaque box hides the whole target if every target corner
@@ -116,36 +144,48 @@ static int hidden(const FiveDrawList *l,const FiveObject *o){
 }
 /* Total order used by every draw list: opaque before transparent; opaque
  * near-first (optionally grouped by state), transparent far-first, then slot. */
-static int before(const FiveWorld *w,unsigned a,float da,unsigned b,float db){
+static int before(const FiveWorld *w,unsigned a,float da,FiveMesh ma,unsigned b,float db,FiveMesh mb){
     const FiveObject *x=w->objects+a,*y=w->objects+b;
     int tx=x->transparent!=0,ty=y->transparent!=0;
     if(tx!=ty)return tx<ty;
     if(!tx&&w->order==FIVE_ORDER_STATE){
         if(x->material!=y->material)return x->material<y->material;
-        if(x->mesh!=y->mesh)return x->mesh<y->mesh;
+        if(ma!=mb)return ma<mb;
     }
     if(da!=db)return tx?da>db:da<db;
     return a<b;
 }
+static int entry_before(const FiveDrawList *l,unsigned i,unsigned j){
+    return before(l->world,l->order[i],l->distance[i],l->meshes[i],l->order[j],l->distance[j],l->meshes[j]);
+}
+static void swap_entries(FiveDrawList *l,unsigned i,unsigned j){
+    unsigned o=l->order[i];float d=l->distance[i];FiveMesh m=l->meshes[i];
+    l->order[i]=l->order[j];l->distance[i]=l->distance[j];l->meshes[i]=l->meshes[j];
+    l->order[j]=o;l->distance[j]=d;l->meshes[j]=m;
+}
 static void sift(FiveDrawList *l,unsigned root,unsigned n){
     for(;;){
         unsigned child=2*root+1;if(child>=n)return;
-        if(child+1<n&&before(l->world,l->order[child],l->distance[child],l->order[child+1],l->distance[child+1]))child++;
-        if(!before(l->world,l->order[root],l->distance[root],l->order[child],l->distance[child]))return;
-        unsigned o=l->order[root];float d=l->distance[root];
-        l->order[root]=l->order[child];l->distance[root]=l->distance[child];
-        l->order[child]=o;l->distance[child]=d;root=child;
+        if(child+1<n&&entry_before(l,child,child+1))child++;
+        if(!entry_before(l,root,child))return;
+        swap_entries(l,root,child);root=child;
     }
 }
 /* In-place heapsort: O(n log n), no scratch storage, deterministic order. */
 static void sort_list(FiveDrawList *l){
     unsigned n=l->count;
     for(unsigned i=n/2;i>0;i--)sift(l,i-1,n);
-    while(n>1){
-        n--;unsigned o=l->order[0];float d=l->distance[0];
-        l->order[0]=l->order[n];l->distance[0]=l->distance[n];l->order[n]=o;l->distance[n]=d;
-        sift(l,0,n);
+    while(n>1){n--;swap_entries(l,0,n);sift(l,0,n);}
+}
+/* Mesh for squared distance d: the last LOD whose range has been reached. */
+static FiveMesh lod_mesh(const FiveObject *o,float d){
+    FiveMesh mesh=o->mesh;
+    for(unsigned k=0;k<FIVE_LOD_LEVELS;k++){
+        float r=o->lod_ranges[k];
+        if(!o->lod_meshes[k]||!(r>0)||d<r*r)break;
+        mesh=o->lod_meshes[k];
     }
+    return mesh;
 }
 /* World-space frustum planes, normalized for sphere tests. A zero normal
  * disables the fast path for that list. */
@@ -191,7 +231,7 @@ void five_draw_partition(FiveDrawList *l,unsigned first,unsigned step){
         if(c<0)continue;
         if(!c){FiveMat4 clip=five_multiply(l->vp,o->transform);if(!five_bounds_visible(o->bounds,&clip))continue;}
         if(hidden(l,o)){l->occluded++;continue;}
-        l->order[l->count]=i;l->distance[l->count]=d;l->count++;
+        l->order[l->count]=i;l->distance[l->count]=d;l->meshes[l->count]=lod_mesh(o,d);l->count++;
     }
     sort_list(l);
 }
@@ -200,9 +240,9 @@ void five_draw_merge(FiveDrawList *a,const FiveDrawList *b){
     unsigned nb=b->count;if(nb>FIVE_WORLD_CAPACITY-a->count)nb=FIVE_WORLD_CAPACITY-a->count;
     unsigned i=a->count,j=nb,k=a->count+nb;
     while(j){
-        if(i&&before(a->world,b->order[j-1],b->distance[j-1],a->order[i-1],a->distance[i-1])){
-            k--;i--;a->order[k]=a->order[i];a->distance[k]=a->distance[i];
-        }else{k--;j--;a->order[k]=b->order[j];a->distance[k]=b->distance[j];}
+        if(i&&before(a->world,b->order[j-1],b->distance[j-1],b->meshes[j-1],a->order[i-1],a->distance[i-1],a->meshes[i-1])){
+            k--;i--;a->order[k]=a->order[i];a->distance[k]=a->distance[i];a->meshes[k]=a->meshes[i];
+        }else{k--;j--;a->order[k]=b->order[j];a->distance[k]=b->distance[j];a->meshes[k]=b->meshes[j];}
     }
     a->count+=nb;a->occluded+=b->occluded;
 }
@@ -216,7 +256,7 @@ int five_draw_prepare(FiveDrawList *l,const FiveWorld *w,const FiveMat4 *vp,Five
  * from the whole opaque part of the list (their order only affects cost), in
  * batches of up to the mesh's replica count. Transparent objects only merge
  * with consecutive neighbours, so far-first blending order is kept. */
-static int batchable(const FiveObject *o){return !o->pose&&five_mesh_instances(o->mesh)!=0;}
+static int batchable(const FiveObject *o,FiveMesh mesh){return !o->pose&&five_mesh_instances(mesh)!=0;}
 static void to_bone(const FiveMat4 *m,FiveBone *b){
     for(unsigned r=0;r<3;r++)for(unsigned c=0;c<4;c++)b->m[r*4+c]=m->m[c*4+r];
 }
@@ -227,23 +267,23 @@ void five_draw_submit(const FiveDrawList *l){
     five_render_prepare_list(l);
     for(unsigned i=0;i<l->count;i++){
         if(used[i/8]&(1u<<(i%8)))continue;
-        const FiveObject *o=l->world->objects+l->order[i];
-        if(!batchable(o)){
+        const FiveObject *o=l->world->objects+l->order[i];FiveMesh mesh=l->meshes[i];
+        if(!batchable(o,mesh)){
             if(five_render_draw_prepared(l,i))continue;
-            if(o->pose)five_skin_mesh_draw(o->mesh,o->material,&o->transform,&l->vp,o->pose,o->bone_count);
-            else five_surface_draw(o->mesh,o->material,&o->transform,&l->vp);
+            if(o->pose)five_skin_mesh_draw(mesh,o->material,&o->transform,&l->vp,o->pose,o->bone_count);
+            else five_surface_draw(mesh,o->material,&o->transform,&l->vp);
             continue;
         }
-        unsigned copies=five_mesh_instances(o->mesh);if(copies>FIVE_INSTANCE_MAX)copies=FIVE_INSTANCE_MAX;
+        unsigned copies=five_mesh_instances(mesh);if(copies>FIVE_INSTANCE_MAX)copies=FIVE_INSTANCE_MAX;
         unsigned n=0;
         for(unsigned j=i;j<l->count&&n<copies;j++){
             if(used[j/8]&(1u<<(j%8)))continue;
             const FiveObject *x=l->world->objects+l->order[j];
-            int same=batchable(x)&&x->mesh==o->mesh&&x->material==o->material&&(x->transparent!=0)==(o->transparent!=0);
+            int same=l->meshes[j]==mesh&&batchable(x,mesh)&&x->material==o->material&&(x->transparent!=0)==(o->transparent!=0);
             if(!same){if(o->transparent)break;continue;}
             used[j/8]|=(unsigned char)(1u<<(j%8));to_bone(&x->transform,batch+n);n++;
         }
-        five_instanced_draw(o->mesh,o->material,&l->vp,batch,n);
+        five_instanced_draw(mesh,o->material,&l->vp,batch,n);
     }
     five_render_list_end();
 }

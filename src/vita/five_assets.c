@@ -16,7 +16,8 @@ FiveMesh five_surface_from_memory(const void *data,size_t bytes){
 FiveMesh five_surface_load(const char *name){
     char path[512];if(!five_runtime_ready()||five_runtime_drawing()||!five_data_path(path,sizeof path,five_runtime_root(),name))return 0;
     FILE *f=fopen(path,"rb");if(!f)return 0;FiveMesh mesh=0;
-    if(fseek(f,0,SEEK_END))goto done;long n=ftell(f);if(n<16||n>3*1024*1024||fseek(f,0,SEEK_SET))goto done;
+    if(fseek(f,0,SEEK_END))goto done;
+    long n=ftell(f);if(n<16||n>3*1024*1024||fseek(f,0,SEEK_SET))goto done;
     void *data=malloc(n);if(!data)goto done;if(fread(data,1,n,f)==(size_t)n)mesh=five_surface_from_memory(data,n);free(data);
 done:fclose(f);return mesh;
 }

@@ -1,5 +1,9 @@
 /* Native MCP route through the procedural district. */
 #include "five_city.h"
+#ifdef FIVE_HARDWARE_DEBUG
+#include "five_profile.h"
+#include <psp2/io/stat.h>
+#endif
 #include <math.h>
 #include <psp2/kernel/processmgr.h>
 
@@ -12,7 +16,13 @@ static uint64_t start;
 
 static int load(void *user){
     (void)user;
-    if(!five_stream_start(2048*1024)||!five_debug_start(31338,"ux0:data/fiveengine"))return 0;
+    if(!five_stream_start(2048*1024))return 0;
+#ifdef FIVE_HARDWARE_DEBUG
+    sceIoMkdir("ux0:data/fiveengine",0777);
+    if(!five_profile_start(120000))return 0;
+#else
+    if(!five_debug_start(31338,"ux0:data/fiveengine"))return 0;
+#endif
     FiveCityDesc desc={.file="city.bin",.columns=64,.rows=64,.size=400,
         .near_distance=175,.mid_distance=625,.hysteresis=48,
         .mesh_budget=12*1024*1024,.texture_budget=2*1024*1024,.upload_bytes=320*1024};
@@ -37,6 +47,10 @@ static int verify_crossing(void){
 }
 static void update(void *user,const FiveInput *in,float dt){
     (void)user;(void)in;
+#ifdef FIVE_HARDWARE_DEBUG
+    if(in->pressed&FIVE_START){five_quit();return;}
+    if((in->pressed&FIVE_SELECT)&&!five_profile_active())five_profile_start(120000);
+#endif
     uint64_t now=sceKernelGetProcessTimeWide();
     if(!start&&city.stats.pages==49)start=now;
     float seconds=start?(now-start)*.000001f:0;

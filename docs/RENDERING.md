@@ -121,8 +121,8 @@ mip chain (down to 4 pixels), built at creation with rounded 2x2 averages, and
 trilinear filtering. The chain costs about a third more memory;
 `five_texture_memory(w, h)` returns the allocated size for budgets, and the
 city, terrain and bundle streamers use it. `five_texture_mipmaps(0)` disables
-chains for textures created afterwards. BC (DDS) textures still upload a
-single level chosen by page distance.
+chains for textures created afterwards. BC (DDS) bundle textures upload the chain from the level chosen by page
+distance while levels keep at least 16 pixels (`five_texture_bc_levels`).
 
 ## Precomputed draws
 

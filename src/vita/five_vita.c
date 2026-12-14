@@ -6,6 +6,7 @@
 #include "internal/environment.h"
 #include "hdr_backend.h"
 #include "frame_buffers.h"
+#include "gpu_pool.h"
 #include "internal/mipmap.h"
 #include <vita2d.h>
 #include <psp2/ctrl.h>
@@ -20,7 +21,7 @@
 /* GPU resources never move while submitted. The low 8 bits encode slot+1. */
 enum {RESOURCE_CAPACITY=255};
 _Static_assert(RESOURCE_CAPACITY<=255,"resource index must fit nonzero handle byte");
-typedef struct {vita2d_color_vertex *vertices;uint16_t *indices;SceUID memory;unsigned count,bytes,generation,kind,bones,instances;FiveWaterConfig water;} Mesh;
+typedef struct {vita2d_color_vertex *vertices;uint16_t *indices;SceUID memory;unsigned count,bytes,generation,kind,bones,instances,vertex_count;FiveMesh twin;FiveWaterConfig water;} Mesh;
 typedef struct {vita2d_texture *texture;unsigned generation,references;} Texture;
 static Mesh meshes[RESOURCE_CAPACITY];
 static Texture textures[RESOURCE_CAPACITY];
@@ -59,6 +60,7 @@ FiveMesh five_mesh_create(const FiveVertex *v,unsigned count,const uint16_t *ind
     stats.mesh_bytes+=aligned;return (m->generation<<8)|(s+1);
 }
 static void release_mesh(void *ptr,int id){
+    if(!id){gpu_pool_free(ptr);return;}
     sceGxmUnmapMemory(ptr);
     sceKernelFreeMemBlock(id);
 }
@@ -69,8 +71,11 @@ static void release_texture(void *ptr,int id){
 void five_mesh_destroy(FiveMesh handle){
     unsigned i=slot(handle);if(i==RESOURCE_CAPACITY||!meshes[i].vertices||meshes[i].generation!=(handle>>8)){error();return;}
     if(drawing){error();return;}
-    Mesh *m=meshes+i;frame_retire(m->vertices,m->memory,release_mesh);m->indices=NULL;
+    Mesh *m=meshes+i;FiveMesh twin=m->twin;m->twin=0;
+    frame_retire(m->vertices,m->memory,release_mesh);m->indices=NULL;
     stats.mesh_bytes-=m->bytes;m->vertices=NULL;m->count=m->bytes=0;
+    /* An automatic instanced twin is owned by its source mesh. */
+    if(twin)five_mesh_destroy(twin);
 }
 void five_mesh_draw(FiveMesh handle,const FiveMat4 *mvp){
     unsigned i=slot(handle);if(!drawing||!mvp||i==RESOURCE_CAPACITY||!meshes[i].vertices||meshes[i].kind||meshes[i].generation!=(handle>>8)){error();return;}
@@ -132,7 +137,8 @@ void five_sprite_draw(FiveTexture handle,float x,float y,float sx,float sy){
     vita2d_draw_texture_scale(textures[i].texture,x,y,sx,sy);stats.draw_calls++;stats.triangles+=2;
 }
 void five_rectangle(float x,float y,float w,float h,uint32_t color){
-    if(!drawing)return;vita2d_draw_rectangle(x,y,w,h,color);stats.draw_calls++;stats.triangles+=2;
+    if(!drawing)return;
+    vita2d_draw_rectangle(x,y,w,h,color);stats.draw_calls++;stats.triangles+=2;
 }
 #include "surface.inc"
 #include "five_post.inc"
@@ -153,28 +159,38 @@ int five_runtime_main_pinned(void){return main_pinned;}
 #ifndef FIVE_BUILD_RELEASE
 #define FIVE_BUILD_RELEASE 0
 #endif
-/* Debug stamp: lazily loaded system font, text refreshed twice a second. */
+/* Debug stamp. Builds from tools/build.py embed it pre-rasterized on the PC
+ * (one texture draw per frame); other builds fall back to the system font. */
+#ifdef FIVE_OVERLAY_IMAGE
+#include "overlay_text.h"
+#endif
 static int overlay_enabled=!FIVE_BUILD_RELEASE;
 static vita2d_pgf *overlay_font;
+static vita2d_texture *overlay_texture;
 static char overlay_text[128];
-static uint64_t overlay_stamp;
 FiveRuntimeInfo five_runtime_info(void){
     return (FiveRuntimeInfo){FIVE_BUILD_VERSION,FIVE_BUILD_RELEASE,five_cores_core3(),main_pinned,overlay_enabled};
 }
 void five_debug_overlay(int enabled){overlay_enabled=enabled!=0;}
 static void overlay_draw(void){
     if(!overlay_enabled)return;
-    if(!overlay_font&&!(overlay_font=vita2d_load_default_pgf())){overlay_enabled=0;return;}
-    uint64_t now=sceKernelGetProcessTimeWide();
-    if(!overlay_text[0]||now-overlay_stamp>=500000){
-        overlay_stamp=now;
-        snprintf(overlay_text,sizeof overlay_text,"FiveEngine %s %s | core3 %s | %.0f fps",
-                 FIVE_BUILD_VERSION,FIVE_BUILD_RELEASE?"release":"debug",five_cores_core3()?"on":"off",stats.fps);
+#ifdef FIVE_OVERLAY_IMAGE
+    if(!overlay_texture){
+        if(!(overlay_texture=vita2d_create_empty_texture(FIVE_OVERLAY_W,FIVE_OVERLAY_H))){overlay_enabled=0;return;}
+        unsigned char *dst=vita2d_texture_get_datap(overlay_texture);unsigned stride=vita2d_texture_get_stride(overlay_texture);
+        const unsigned char *src=five_overlay_rgba[five_cores_core3()?1:0];
+        for(unsigned y=0;y<FIVE_OVERLAY_H;y++)memcpy(dst+y*stride,src+y*FIVE_OVERLAY_W*4,FIVE_OVERLAY_W*4);
     }
+    vita2d_draw_texture(overlay_texture,960-4-FIVE_OVERLAY_W,544-4-FIVE_OVERLAY_H);
+#else
+    if(!overlay_font&&!(overlay_font=vita2d_load_default_pgf())){overlay_enabled=0;return;}
+    if(!overlay_text[0])snprintf(overlay_text,sizeof overlay_text,"FiveEngine %s %s | core3 %s",
+        FIVE_BUILD_VERSION,FIVE_BUILD_RELEASE?"release":"debug",five_cores_core3()?"on":"off");
     const float scale=.6f;
     int x=960-6-vita2d_pgf_text_width(overlay_font,scale,overlay_text),y=544-7;
     vita2d_pgf_draw_text(overlay_font,x+1,y+1,RGBA8(0,0,0,200),scale,overlay_text);
     vita2d_pgf_draw_text(overlay_font,x,y,RGBA8(255,255,255,230),scale,overlay_text);
+#endif
 }
 int five_run(const FiveConfig *settings,const FiveApplication *app){
     if(initialized||!settings||!app||!app->draw||!settings->data_root||(settings->fps&&settings->fps!=30&&settings->fps!=60)||!isfinite(settings->deadzone)||settings->deadzone<0||settings->deadzone>=1)return 1;
@@ -244,6 +260,8 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         if(meshes[i].vertices)five_mesh_destroy((meshes[i].generation<<8)|(i+1));
         if(textures[i].texture)five_texture_destroy((textures[i].generation<<8)|(i+1));
     }
-    if(overlay_font){vita2d_wait_rendering_done();vita2d_free_pgf(overlay_font);overlay_font=NULL;overlay_text[0]=0;}
-    frame_buffers_shutdown();vita2d_fini();initialized=running=0;return result;
+    if(overlay_font||overlay_texture)vita2d_wait_rendering_done();
+    if(overlay_font){vita2d_free_pgf(overlay_font);overlay_font=NULL;overlay_text[0]=0;}
+    if(overlay_texture){vita2d_free_texture(overlay_texture);overlay_texture=NULL;}
+    frame_buffers_shutdown();gpu_pool_shutdown();vita2d_fini();initialized=running=0;return result;
 }

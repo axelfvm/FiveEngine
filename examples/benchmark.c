@@ -44,6 +44,7 @@ static int prepare(void){
     return mesh!=0;
 }
 static int load(void *user){
+    (void)user;
     vp=five_identity();
     uint32_t pixels[]={0xff609034,0xff225544,0xff225544,0xff609034};
     FiveTexture tex=five_texture_rgba(2,2,pixels);
@@ -51,14 +52,16 @@ static int load(void *user){
     return tex&&material&&five_debug_start(31338,"ux0:data/fiveengine")&&prepare();
 }
 static void update(void *user,const FiveInput *in,float dt){
+    (void)user;(void)in;(void)dt;
     if(stage<4&&sceKernelGetProcessTimeWide()-start>=7000000){
         stage++;
         if(!prepare())five_quit();
     }
 }
 static void draw(void *user){
+    (void)user;
     for(unsigned i=0;i<draws;i++)five_surface_draw(mesh,material,&transforms[i],&vp);
 }
 int main(void){
-    return five_run(&(FiveConfig){"app0:",0,.15f,0xff111111},&(FiveApplication){load,update,draw});
+    return five_run(&(FiveConfig){"app0:",0,.15f,0xff111111},&(FiveApplication){load,update,draw,0,0});
 }

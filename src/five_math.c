@@ -34,10 +34,12 @@ int five_ray_bounds(FiveVec3 o,FiveVec3 d,FiveBounds b,float max_distance,float 
         float a=(lo[i]-origins[i])/directions[i],c=(hi[i]-origins[i])/directions[i];
         if(a>c){float t=a;a=c;c=t;}start=fmaxf(start,a);end=fminf(end,c);if(start>end)return 0;
     }
-    if(distance)*distance=start;return 1;
+    if(distance)*distance=start;
+    return 1;
 }
 float five_axis(unsigned char value,float dz){
-    if(!isfinite(dz))dz=.15f;dz=fminf(.95f,fmaxf(0,dz));float a=((int)value-128)/(value<128?128.f:127.f),v=fabsf(a);
+    if(!isfinite(dz))dz=.15f;
+    dz=fminf(.95f,fmaxf(0,dz));float a=((int)value-128)/(value<128?128.f:127.f),v=fabsf(a);
     return v<=dz?0:copysignf((v-dz)/(1-dz),a);
 }
 int five_data_path(char *out,size_t capacity,const char *root,const char *name){

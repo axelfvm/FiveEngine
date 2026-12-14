@@ -12,13 +12,15 @@ uint32_t five_content_id(const char *name){return name?five_crc32_step(0xfffffff
 static int path_valid(const char *p){unsigned n=0;while(n<96&&p[n])n++;if(!n||n==96)return 0;char joined[128];return five_data_path(joined,sizeof joined,"root",p);}
 static int zeros(const uint32_t *p,unsigned n){while(n--)if(*p++)return 0;return 1;}
 int five_content_matrix_valid(const FiveMat4 *m){
- if(!m)return 0;for(unsigned i=0;i<16;i++)if(!isfinite(m->m[i]))return 0;
+ if(!m)return 0;
+ for(unsigned i=0;i<16;i++)if(!isfinite(m->m[i]))return 0;
  if(m->m[3]!=0||m->m[7]!=0||m->m[11]!=0||m->m[15]!=1)return 0;
  const float *a=m->m;float det=a[0]*(a[5]*a[10]-a[9]*a[6])-a[4]*(a[1]*a[10]-a[9]*a[2])+a[8]*(a[1]*a[6]-a[5]*a[2]);return isfinite(det)&&fabsf(det)>1e-8f;
 }
 static const FiveAssetRecord *asset(const FiveProjectDescription *p,uint32_t id,unsigned type){for(unsigned i=0;i<p->asset_count;i++)if(p->assets[i].id==id)return p->assets[i].type==type?p->assets+i:NULL;return NULL;}
 int five_project_decode(const void *data,size_t bytes,FiveProjectDescription *out){
- if(!data||!out||bytes<64||bytes>65536)return 0;uint32_t h[16];memcpy(h,data,64);
+ if(!data||!out||bytes<64||bytes>65536)return 0;
+ uint32_t h[16];memcpy(h,data,64);
  if(memcmp(h,"F5P1",4)||h[1]!=1||h[2]!=bytes||h[3]>128||!h[4]||h[4]>32||!h[5]||h[6]<65536||h[6]>128u*1024*1024||!h[7]||!h[8]||h[9]>8u*1024*1024||(h[12]!=30&&h[12]!=60)||!zeros(h+13,3))return 0;
  if(h[10]!=64||h[11]!=64+h[3]*128||bytes!=h[11]+h[4]*112)return 0;
  out->asset_count=h[3];out->scene_count=h[4];out->default_scene=h[5];out->stream_budget=h[6];out->mesh_budget=h[7];out->texture_budget=h[8];out->audio_budget=h[9];out->fps=h[12];
@@ -35,7 +37,8 @@ int five_project_decode(const void *data,size_t bytes,FiveProjectDescription *ou
   }if(!alias_ok)return 0;
  }
  unsigned found=0;for(unsigned i=0;i<h[4];i++){FiveSceneRecord *s=out->scenes+i;
-  if(!s->id||s->bytes<384||s->bytes>h[6]||s->bytes>65536||s->reserved||!path_valid(s->path))return 0;if(s->id==h[5])found=1;
+  if(!s->id||s->bytes<384||s->bytes>h[6]||s->bytes>65536||s->reserved||!path_valid(s->path))return 0;
+  if(s->id==h[5])found=1;
   for(unsigned j=0;j<i;j++)if(out->scenes[j].id==s->id||!strcmp(out->scenes[j].path,s->path))return 0;
  }return found;
 }
@@ -45,11 +48,13 @@ static int settings_valid(const FiveSceneSettings *s){
  FiveVec3 d={c->target.x-c->eye.x,c->target.y-c->eye.y,c->target.z-c->eye.z};float x=d.y*c->up.z-d.z*c->up.y,y=d.z*c->up.x-d.x*c->up.z,z=d.x*c->up.y-d.y*c->up.x;
  if(!isfinite(x*x+y*y+z*z)||x*x+y*y+z*z<1e-8f)return 0;
  for(unsigned i=0;i<s->light_count;i++){const FiveLocalLight *l=s->lights+i;const float *v=(const float*)l;for(unsigned k=0;k<12;k++)if(!isfinite(v[k]))return 0;
-  if(l->radius<=0||l->intensity<0||l->cone_cos< -1||l->cone_cos>=1)return 0;for(unsigned k=0;k<3;k++)if(l->color[k]<0||!isfinite(l->color[k]*l->intensity))return 0;
+  if(l->radius<=0||l->intensity<0||l->cone_cos< -1||l->cone_cos>=1)return 0;
+  for(unsigned k=0;k<3;k++)if(l->color[k]<0||!isfinite(l->color[k]*l->intensity))return 0;
  }return 1;
 }
 int five_scene_decode(const void *data,size_t bytes,const FiveProjectDescription *p,FiveSceneDescription *out){
- if(!data||!p||!out||bytes<384||bytes>65536||p->asset_count>128)return 0;uint32_t h[16];memcpy(h,data,64);
+ if(!data||!p||!out||bytes<384||bytes>65536||p->asset_count>128)return 0;
+ uint32_t h[16];memcpy(h,data,64);
  if(memcmp(h,"F5S1",4)||(h[1]!=1&&h[1]!=2)||h[2]!=bytes||h[3]>256||h[4]>64||h[5]>32||h[6]!=64||h[7]!=384||h[8]!=384+h[4]*64||h[9]!=h[8]+h[3]*160)return 0;
  unsigned end=h[9]+h[5]*32;
  if(h[1]==1){if(bytes!=end||!zeros(h+10,6))return 0;out->behavior_count=0;}

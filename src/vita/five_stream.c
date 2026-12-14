@@ -30,7 +30,9 @@ static int reader(SceSize length,void *arg){
                 if(fread((unsigned char*)b->data+at,1,n,f)!=n)ok=0;else{if(b->checked)crc=five_crc32_step(crc,(unsigned char*)b->data+at,n);at+=n;}
                 atomic_fetch_add_explicit(&reads,1,memory_order_relaxed);
             }
-            if(f)fclose(f);if(at!=b->bytes||(b->checked&&(crc^0xffffffffu)!=b->crc))ok=0;if(!ok)atomic_fetch_add(&errors,1);
+            if(f)fclose(f);
+            if(at!=b->bytes||(b->checked&&(crc^0xffffffffu)!=b->crc))ok=0;
+            if(!ok)atomic_fetch_add(&errors,1);
             atomic_store_explicit(&b->state,ok?FIVE_STREAM_READY:FIVE_STREAM_FAILED,memory_order_release);
         }
     }return 0;
@@ -49,7 +51,8 @@ static FiveBlob request(const char *name,uint32_t offset,unsigned bytes,unsigned
     char path[512];if(worker<0||five_runtime_drawing()||!bytes||bytes>budget||offset>LONG_MAX||bytes>(unsigned)LONG_MAX-offset||!five_data_path(path,sizeof path,five_runtime_root(),name))return 0;
     for(unsigned i=0;i<BLOB_CAPACITY;i++)if(atomic_load_explicit(&blobs[i].state,memory_order_acquire)!=FIVE_STREAM_INVALID&&blobs[i].bytes==bytes&&blobs[i].offset==offset&&blobs[i].checked==checked&&blobs[i].crc==crc&&!strcmp(blobs[i].path,path)){
         if(!blobs[i].references&&atomic_load(&blobs[i].state)==FIVE_STREAM_FAILED){evict(i);continue;}
-        if(blobs[i].references==UINT_MAX)return 0;blobs[i].references++;blobs[i].stamp=++clock_id;return (blobs[i].generation<<6)|(i+1);
+        if(blobs[i].references==UINT_MAX)return 0;
+        blobs[i].references++;blobs[i].stamp=++clock_id;return (blobs[i].generation<<6)|(i+1);
     }
     unsigned slot=BLOB_CAPACITY;
     for(;;){
@@ -59,7 +62,8 @@ static FiveBlob request(const char *name,uint32_t offset,unsigned bytes,unsigned
         for(unsigned i=0;i<BLOB_CAPACITY;i++){unsigned state=atomic_load_explicit(&blobs[i].state,memory_order_acquire);
             if((state==FIVE_STREAM_READY||state==FIVE_STREAM_FAILED)&&!blobs[i].references&&(oldest==BLOB_CAPACITY||blobs[i].stamp<blobs[oldest].stamp))oldest=i;
         }
-        if(oldest==BLOB_CAPACITY)return 0;evict(oldest);slot=BLOB_CAPACITY;
+        if(oldest==BLOB_CAPACITY)return 0;
+        evict(oldest);slot=BLOB_CAPACITY;
     }
     void *data=malloc(bytes);if(!data)return 0;
     Blob *b=blobs+slot;b->generation=b->generation%0x3fffffeu+1;b->references=1;b->bytes=bytes;b->offset=offset;b->stamp=++clock_id;b->checked=checked;b->crc=crc;b->data=data;strcpy(b->path,path);used+=bytes;
@@ -83,6 +87,8 @@ void five_stream_discard(FiveBlob h){
 }
 FiveStreamStats five_stream_stats(void){FiveStreamStats s={budget,used,atomic_load(&reads),atomic_load(&errors),evictions,0};for(unsigned i=0;i<BLOB_CAPACITY;i++){unsigned state=atomic_load(&blobs[i].state);if(state==FIVE_STREAM_QUEUED||state==FIVE_STREAM_READING)s.pending++;}return s;}
 void five_stream_shutdown(void){
-    if(worker<0)return;atomic_store_explicit(&quit,1,memory_order_release);sceKernelSignalSema(wake,1);sceKernelWaitThreadEnd(worker,NULL,NULL);sceKernelDeleteThread(worker);sceKernelDeleteSema(wake);worker=wake=-1;
-    for(unsigned i=0;i<BLOB_CAPACITY;i++)if(blobs[i].data)evict(i);used=budget=0;
+    if(worker<0)return;
+    atomic_store_explicit(&quit,1,memory_order_release);sceKernelSignalSema(wake,1);sceKernelWaitThreadEnd(worker,NULL,NULL);sceKernelDeleteThread(worker);sceKernelDeleteSema(wake);worker=wake=-1;
+    for(unsigned i=0;i<BLOB_CAPACITY;i++)if(blobs[i].data)evict(i);
+    used=budget=0;
 }

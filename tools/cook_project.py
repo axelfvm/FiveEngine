@@ -60,6 +60,53 @@ def affine(node):
     if [m[3],m[7],m[11],m[15]]!=[0,0,0,1] or abs(det)<1e-8:raise ValueError('Invalid affine transform')
     return m
 
+def matmul(a,b):
+    """Column-major 4x4 product a*b."""
+    return [sum(a[k*4+r]*b[c*4+k] for k in range(4)) for c in range(4) for r in range(4)]
+
+def bake_static(flat,behavior_nodes,sector,generated,emit_mesh):
+    """Merge static nodes per (sector, material, shadow flag) on the PC.
+    Vertices go to world space relative to the sector origin; normals use the
+    inverse transpose. Original nodes keep hierarchy, ids and colliders but
+    lose their mesh. Returns (groups, merged node count, baked node dicts)."""
+    worlds=[];dynamic=set()
+    for i,n in enumerate(flat):
+        parent=n['parent']
+        worlds.append(n['matrix'] if parent==0xffffffff else matmul(worlds[parent],n['matrix']))
+        if i in behavior_nodes or (parent!=0xffffffff and parent in dynamic):dynamic.add(i)
+    groups={}
+    for i,n in enumerate(flat):
+        if not n.get('static') or not n['mesh'] or i in dynamic or n['lod']>0:continue
+        m=worlds[i];data=generated[n['mesh']['path']];nv,ni=struct.unpack_from('<II',data,8)
+        vertices=list(struct.iter_unpack('<8f',data[16:16+nv*32]));indices=struct.unpack_from('<'+'H'*ni,data,16+nv*32)
+        # Inverse transpose of the upper 3x3 for normals.
+        a=[[m[c*4+r] for c in range(3)] for r in range(3)]
+        det=a[0][0]*(a[1][1]*a[2][2]-a[1][2]*a[2][1])-a[0][1]*(a[1][0]*a[2][2]-a[1][2]*a[2][0])+a[0][2]*(a[1][0]*a[2][1]-a[1][1]*a[2][0])
+        cof=[[(a[(r+1)%3][(c+1)%3]*a[(r+2)%3][(c+2)%3]-a[(r+1)%3][(c+2)%3]*a[(r+2)%3][(c+1)%3])/det for c in range(3)] for r in range(3)]
+        out=[]
+        for x,y,z,nx,ny,nz,u,v in vertices:
+            px=m[0]*x+m[4]*y+m[8]*z+m[12];py=m[1]*x+m[5]*y+m[9]*z+m[13];pz=m[2]*x+m[6]*y+m[10]*z+m[14]
+            qx=cof[0][0]*nx+cof[0][1]*ny+cof[0][2]*nz;qy=cof[1][0]*nx+cof[1][1]*ny+cof[1][2]*nz;qz=cof[2][0]*nx+cof[2][1]*ny+cof[2][2]*nz
+            length=math.sqrt(qx*qx+qy*qy+qz*qz) or 1.0
+            out.append([px,py,pz,qx/length,qy/length,qz/length,u,v])
+        cx=(min(o[0] for o in out)+max(o[0] for o in out))/2;cz=(min(o[2] for o in out)+max(o[2] for o in out))/2
+        key=(math.floor(cx/sector),math.floor(cz/sector),n['material'],n['flags']&1)
+        groups.setdefault(key,[]).append((out,indices))
+        n['mesh']=None;n['material']=None
+    baked=[];merged=sum(len(v) for v in groups.values())
+    for (gx,gz,material,shadow),parts in sorted(groups.items(),key=lambda kv:(kv[0][0],kv[0][1],kv[0][2],kv[0][3])):
+        ox,oz=gx*sector,gz*sector;chunks=[[[],[]]]
+        for vertices,indices in parts:
+            if len(chunks[-1][0])+len(vertices)>65535 or len(chunks[-1][1])+len(indices)>65535:chunks.append([[],[]])
+            base=len(chunks[-1][0]);chunks[-1][0].extend(vertices);chunks[-1][1].extend(i+base for i in indices)
+        for k,(vertices,indices) in enumerate(chunks):
+            local=[[v[0]-ox,v[1],v[2]-oz]+v[3:] for v in vertices]
+            data=struct.pack('<4sIII',b'F5M1',1,len(local),len(indices))+b''.join(struct.pack('<8f',*v) for v in local)+struct.pack('<'+'H'*len(indices),*indices)
+            label=f'{gx}_{gz}_{material}_{shadow}_{k}'
+            rec=emit_mesh(label,data,[min(v[a] for v in local) for a in range(3)]+[max(v[a] for v in local) for a in range(3)])
+            baked.append(dict(label=label,mesh=rec,material=material,matrix=[1,0,0,0,0,1,0,0,0,0,1,0,ox,0,oz,1],flags=shadow))
+    return len(groups),merged,baked
+
 def cook(project_file,output):
     project_file=Path(project_file).resolve();base=project_file.parent;output=Path(output).resolve()
     if not output.is_relative_to((ROOT/'build').resolve()) or output==(ROOT/'build').resolve():raise ValueError('Use a scoped output directory inside FiveEngine/build')
@@ -164,9 +211,9 @@ def cook(project_file,output):
     scene_records=[]
     for scene_name,scene_path in sorted(project.get('scenes',{}).items()):
         name(scene_name,'scene name');scene=load_json(source(scene_path));flat=[];bindings=[];used_materials=set();used_assets=set()
-        fields(scene,'camera environment lights nodes audio','scene')
+        fields(scene,'camera environment lights nodes audio static_batch','scene');behavior_nodes=set()
         def visit(original,parent,parent_path,stack=()):
-            fields(original,'id prefab position rotation scale matrix mesh material children no_shadow lod_distance collider behaviors','node')
+            fields(original,'id prefab position rotation scale matrix mesh material children no_shadow lod_distance collider behaviors static','node')
             node=dict(original);node_name=name(node.get('id'),'node id');prefab=node.get('prefab')
             if prefab:
                 if prefab not in prefabs or prefab in stack or len(stack)>=16:raise ValueError('Unknown/cyclic prefab: '+str(prefab))
@@ -200,7 +247,7 @@ def cook(project_file,output):
             else:
                 fields(collider,'min max','collider');collision=numbers(collider['min'],3,'collider min')+numbers(collider['max'],3,'collider max')
                 if any(collision[k]>collision[k+3] for k in range(3)):raise ValueError('Inverted collider bounds')
-            index=len(flat);flat.append(dict(path=path,id=node_id,parent=parent,mesh=mesh,material=material,matrix=affine(node),bounds=collision,flags=flag(node.get('no_shadow',False),'no_shadow')+(2 if collider is not False else 0),lod=scalar(node.get('lod_distance',0),'LOD distance',0)))
+            index=len(flat);flat.append(dict(path=path,id=node_id,parent=parent,mesh=mesh,material=material,matrix=affine(node),bounds=collision,flags=flag(node.get('no_shadow',False),'no_shadow')+(2 if collider is not False else 0),lod=scalar(node.get('lod_distance',0),'LOD distance',0),static=flag(node.get('static',False),'static')))
             for b in node.get('behaviors',[]):
                 fields(b,'type params events enabled','behavior');kind=name(b.get('type'),'behavior type');params=b.get('params',[])
                 if not isinstance(params,list) or len(params)>8:raise ValueError('Behavior expects up to eight float parameters')
@@ -212,10 +259,28 @@ def cook(project_file,output):
                 if kind=='oscillate' and (sum(x*x for x in params[:3])<1e-8 or params[3]<0):raise ValueError('Invalid oscillation')
                 if kind=='timer_emit' and (not events or events[0]=='*' or params[0]<0 or params[0]>86400 or not .001<=params[1]<=86400):raise ValueError('Invalid timer')
                 if len(bindings)>=256:raise ValueError('Scene exceeds 256 behaviors')
+                behavior_nodes.add(index)
                 bindings.append(struct.pack('<4I8f4I',index,uid('behavior:'+kind),flag(b.get('enabled',True),'behavior enabled'),len(params),*(params+[0]*(8-len(params))),*(event_ids+[0]*(4-len(event_ids)))))
             if len(stack)>16:raise ValueError('Hierarchy too deep')
             for child in node.get('children',[]):visit(child,index,path,stack)
         for node in scene.get('nodes',[]):visit(node,0xffffffff,'')
+        batch_info=None
+        if 'static_batch' in scene:
+            settings_batch=scene['static_batch'];fields(settings_batch,'sector','static_batch')
+            sector=scalar(settings_batch.get('sector',128),'static batch sector',1,100000)
+            def emit_mesh(label,data,bounds):
+                key='baked:'+scene_name+':'+label;path=emit('assets',data,'.f5m');cost=(len(data)-16+4095)&~4095
+                if cost>mesh_budget or len(data)>cpu:raise ValueError('Baked sector mesh exceeds budget: '+key)
+                rec=dict(id=uid('asset:'+key),type=1,path=path,bytes=len(data),crc=zlib.crc32(data),cost=cost,width=0,height=0,bounds=bounds,alias_of=0)
+                assets[key]=rec;records.append(rec);return rec
+            groups,merged,baked=bake_static(flat,behavior_nodes,sector,generated,emit_mesh)
+            for b in baked:
+                path='__static/'+b['label']
+                if len(flat)>=256:raise ValueError('Scene exceeds 256 nodes after static batching')
+                flat.append(dict(path=path,id=uid('node:'+scene_name+':'+path),parent=0xffffffff,mesh=b['mesh'],material=b['material'],matrix=b['matrix'],bounds=[0]*6,flags=b['flags'],lod=0,static=1))
+            # Source meshes no longer drawn by this scene leave its resident set.
+            used_assets={n['mesh']['id'] for n in flat if n['mesh']}
+            batch_info=dict(sector=sector,groups=groups,merged_nodes=merged,baked_nodes=len(baked))
         material_data=[]
         for key in sorted(used_materials):
             name(key,'material name');m=mats[key];fields(m,'texture tint emission alpha_cutoff transparent double_sided','material');texture=asset_ref(m['texture'],2) if m.get('texture') else None
@@ -261,8 +326,9 @@ def cook(project_file,output):
         extension=[len(bindings),bo,0,0,0,0] if bindings else [0]*6
         data=struct.pack('<4s15I',b'F5S1',version,size,len(node_data),len(material_data),len(audio),64,mo,no,ao,*extension)+settings+b''.join(material_data+node_data+audio+bindings)
         if len(data)>cpu or len(data)>65536:raise ValueError('Scene metadata exceeds budget')
-        path=emit('scenes',data,'.f5s');sid=uid('scene:'+scene_name);scene_records.append(struct.pack('<4I',sid,len(data),zlib.crc32(data),0)+packed_path(path));dependencies[scene_name]=dict(id=sid,path=path,bytes=len(data),crc=zlib.crc32(data),nodes=len(flat),behaviors=len(bindings),node_ids={n['path']:n['id'] for n in flat},material_ids={m:uid('material:'+m) for m in sorted(used_materials)},materials=len(material_data),assets=sorted(used_assets),budgets=sums)
+        path=emit('scenes',data,'.f5s');sid=uid('scene:'+scene_name);scene_records.append(struct.pack('<4I',sid,len(data),zlib.crc32(data),0)+packed_path(path));dependencies[scene_name]=dict(id=sid,path=path,bytes=len(data),crc=zlib.crc32(data),nodes=len(flat),behaviors=len(bindings),node_ids={n['path']:n['id'] for n in flat},material_ids={m:uid('material:'+m) for m in sorted(used_materials)},materials=len(material_data),assets=sorted(used_assets),budgets=sums,static_batch=batch_info)
     if not 1<=len(scene_records)<=32 or project.get('default_scene') not in dependencies:raise ValueError('Invalid scene list/default scene')
+    if len(records)>128:raise ValueError('Asset table exceeds 128 after static batching')
     asset_data=[struct.pack('<8I',a['id'],a['type'],a['bytes'],a['crc'],a['cost'],a['width'],a['height'],a['alias_of'])+packed_path(a['path']) for a in records]
     total=64+128*len(asset_data)+112*len(scene_records)
     generated['project.f5p']=struct.pack('<4s15I',b'F5P1',1,total,len(asset_data),len(scene_records),dependencies[project['default_scene']]['id'],cpu,mesh_budget,texture_budget,audio_budget,64,64+128*len(asset_data),fps,0,0,0)+b''.join(asset_data+scene_records)

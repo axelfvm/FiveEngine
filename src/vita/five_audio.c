@@ -52,15 +52,17 @@ FiveSound five_sound_create(const int16_t *pcm,unsigned frames,unsigned channels
 }
 FiveVoiceToken five_sound_play_instance(FiveSound h,float gain,float pan,int loop){
     unsigned i=sound_slot(h);if(i==SOUNDS||thread<0||!isfinite(gain)||gain<0||gain>4||!isfinite(pan)||pan< -1||pan>1)return 0;
-    Sound *s=sounds+i;FiveVoice v={s->samples,s->frames,s->channels,0,h,gain*(1-fmaxf(0,pan)),gain*(1+fminf(0,pan)),loop!=0};
+    Sound *s=sounds+i;FiveVoice v={s->samples,s->frames,s->channels,0,h,gain*(1-fmaxf(0,pan)),gain*(1+fminf(0,pan)),loop!=0,0};
     unsigned token=++voice_sequence;if(!token)token=++voice_sequence;v.instance=token;return enqueue((Command){.tag=h,.voice=v})?token:0;
 }
 int five_sound_play(FiveSound h,float gain,float pan,int loop){return five_sound_play_instance(h,gain,pan,loop)!=0;}
 int five_sound_stop_instance(FiveVoiceToken v){return v&&thread>=0?enqueue((Command){.tag=v,.stop=2}):0;}
 void five_audio_release_voices(const uint32_t *tokens,unsigned n){
- if(!tokens||thread<0)return;unsigned sent=0;
+ if(!tokens||thread<0)return;
+ unsigned sent=0;
  for(unsigned i=0;i<n;i++)if(tokens[i]){Command c={.tag=tokens[i],.stop=2};while(!enqueue(c)){if(!atomic_load_explicit(&alive,memory_order_acquire))return;sceKernelDelayThread(1000);}sent=1;}
- if(!sent)return;unsigned fence=++sequence;if(!fence)fence=++sequence;
+ if(!sent)return;
+ unsigned fence=++sequence;if(!fence)fence=++sequence;
  while(!enqueue((Command){.fence=fence})){if(!atomic_load_explicit(&alive,memory_order_acquire))return;sceKernelDelayThread(1000);}
  while(atomic_load_explicit(&ack,memory_order_acquire)!=fence&&atomic_load_explicit(&alive,memory_order_acquire))sceKernelDelayThread(1000);
 }
@@ -86,15 +88,19 @@ FiveSound five_sound_load_wav(const char *name){
     char path[512];if(thread<0||five_runtime_drawing()||!five_data_path(path,sizeof path,five_runtime_root(),name))return 0;
     FILE *f=fopen(path,"rb");if(!f)return 0;unsigned char h[12],format[16];unsigned channels=0,size=0;long data_at=0;FiveSound sound=0;
     if(fread(h,1,12,f)!=12||memcmp(h,"RIFF",4)||memcmp(h+8,"WAVE",4))goto done;
-    if(fseek(f,0,SEEK_END))goto done;long end=ftell(f);if(end<12||fseek(f,12,SEEK_SET))goto done;
+    if(fseek(f,0,SEEK_END))goto done;
+    long end=ftell(f);if(end<12||fseek(f,12,SEEK_SET))goto done;
     while(ftell(f)>=0&&ftell(f)<=end-8){
-        if(fread(h,1,8,f)!=8)break;unsigned n=u32(h+4);long start=ftell(f);if(n>(unsigned)(end-start))goto done;
+        if(fread(h,1,8,f)!=8)break;
+        unsigned n=u32(h+4);long start=ftell(f);if(n>(unsigned)(end-start))goto done;
         if(!memcmp(h,"fmt ",4)){if(n<16||fread(format,1,16,f)!=16||u16(format)!=1||u32(format+4)!=48000||u16(format+14)!=16)goto done;channels=u16(format+2);if(channels!=1&&channels!=2)goto done;}
         if(!memcmp(h,"data",4)){data_at=start;size=n;}
-        if((uint64_t)start+n+(n&1)>(uint64_t)end)goto done;if(fseek(f,start+n+(n&1),SEEK_SET))goto done;
+        if((uint64_t)start+n+(n&1)>(uint64_t)end)goto done;
+        if(fseek(f,start+n+(n&1),SEEK_SET))goto done;
     }
     if(!channels||!data_at||!size||size%(channels*2)||size>48000u*120*channels*2||size>AUDIO_BUDGET-sound_bytes)goto done;
     int16_t *pcm=malloc(size);if(!pcm)goto done;
-    if(!fseek(f,data_at,SEEK_SET)&&fread(pcm,1,size,f)==size)sound=five_sound_create(pcm,size/(channels*2),channels);free(pcm);
+    if(!fseek(f,data_at,SEEK_SET)&&fread(pcm,1,size,f)==size)sound=five_sound_create(pcm,size/(channels*2),channels);
+    free(pcm);
 done:fclose(f);return sound;
 }

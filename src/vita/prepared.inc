@@ -16,7 +16,7 @@ static void prepare_range(unsigned first,unsigned end){
  const FiveDrawList *l=prep.list;
  for(unsigned k=first;k<end;k++){
   unsigned p=prepared_positions[k];Prepared *e=prepared+p;
-  const FiveObject *o=l->world->objects+l->order[p];Mesh *m=meshes+slot(o->mesh);
+  const FiveObject *o=l->world->objects+l->order[p];Mesh *m=meshes+slot(l->meshes[p]);
   const SceGxmVertexProgram *program=m->kind==4?compact_program:programs[0].vertex;
   unsigned char *base=prep.memory+(size_t)k*prep.block;
   void *uniforms=base,*state=base+prep.uniform,*draw=base+prep.uniform+prep.vertex;
@@ -42,9 +42,9 @@ int five_render_prepare_list(const FiveDrawList *l){
  if(!drawing||!l||!l->world||!programs[0].vertex||l->count<PREPARE_MIN)return 0;
  unsigned n=0;
  for(unsigned p=0;p<l->count;p++){
-  const FiveObject *o=l->world->objects+l->order[p];unsigned i=slot(o->mesh),mi=slot(o->material);
+  const FiveObject *o=l->world->objects+l->order[p];FiveMesh mesh=l->meshes[p];unsigned i=slot(mesh),mi=slot(o->material);
   prepared[p].ready=0;
-  if(o->pose||i==RESOURCE_CAPACITY||!meshes[i].vertices||meshes[i].generation!=(o->mesh>>8)||
+  if(o->pose||i==RESOURCE_CAPACITY||!meshes[i].vertices||meshes[i].generation!=(mesh>>8)||
      (meshes[i].kind!=1&&meshes[i].kind!=4)||(meshes[i].kind==4&&!compact_program)||
      mi==RESOURCE_CAPACITY||!materials[mi].live||materials[mi].generation!=(o->material>>8))continue;
   prepared_positions[n++]=p;
@@ -53,7 +53,8 @@ int five_render_prepare_list(const FiveDrawList *l){
  unsigned vertex=sceGxmGetPrecomputedVertexStateSize(programs[0].vertex),draw=sceGxmGetPrecomputedDrawSize(programs[0].vertex);
  if(compact_program){
   unsigned a=sceGxmGetPrecomputedVertexStateSize(compact_program),b=sceGxmGetPrecomputedDrawSize(compact_program);
-  if(a>vertex)vertex=a;if(b>draw)draw=b;
+  if(a>vertex)vertex=a;
+  if(b>draw)draw=b;
  }
  prep.uniform=align16(sceGxmProgramGetDefaultUniformBufferSize((const void*)surface_v));
  prep.vertex=align16(vertex);prep.block=prep.uniform+prep.vertex+align16(draw);
@@ -72,6 +73,6 @@ int five_render_draw_prepared(const FiveDrawList *l,unsigned position){
  if(!l||l!=prepared_list||position>=l->count||!prepared[position].ready)return 0;
  const FiveObject *o=l->world->objects+l->order[position];
  active_prepared=prepared+position;
- surface_submit(o->mesh,o->material,&o->transform,&l->vp,NULL,0,0,0);
+ surface_submit(l->meshes[position],o->material,&o->transform,&l->vp,NULL,0,0,0);
  active_prepared=NULL;return 1;
 }

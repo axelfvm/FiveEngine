@@ -52,6 +52,18 @@ trabalho que tolera atraso. O estado aparece em `five_runtime_info().core3`, no
 campo `core3` da telemetria e no selo de debug. O Vita3K sempre informa
 desativado.
 
+### Avisos e entrega
+
+A biblioteca e os exemplos compilam com `-Wall -Wextra`, sem avisos. Mantenha
+assim: o `build.py` usa essas opções nos dois tipos de build.
+
+`python -B tools/release.py --benchmark scale` (ou `--project arquivo`) roda
+os testes ARM, confere os shaders, gera o build de release, valida o pacote,
+pode rodar o smoke do Vita3K (`--smoke --exe ... --firmware ...`), move o VPK
+para `dist/<nome>-<versão>.vpk` com um relatório `.json` ao lado e limpa os
+temporários. Recusa árvore com mudanças não commitadas, salvo
+`--allow-dirty`. Cada app mantém só a versão mais recente em `dist/`.
+
 ### Builds de release e debug
 
 `python -B tools/build.py` gera o build de debug: selo de debug ligado por
@@ -65,7 +77,11 @@ relatório e o campo `build` da telemetria identificam o commit, com sufixo
 aparece em `config` no relatório e em `release` na telemetria.
 
 O selo fica no canto inferior direito, em letras pequenas sobre tudo: versão,
-tipo de build, estado do núcleo 3 e FPS. `five_debug_overlay(0)` o desliga e
+tipo de build e estado do núcleo 3 (o FPS fica na telemetria). O `build.py`
+gera a imagem do selo no PC, com a fonte do Pillow, e o console a desenha como
+uma única textura por quadro. Com o texto desenhado letra a letra pela fonte
+do sistema, o selo custava cerca de 0,38 ms por quadro no Vita3K; agora o
+custo não é mensurável. Builds fora do `build.py` usam a fonte do sistema. `five_debug_overlay(0)` o desliga e
 `five_debug_overlay(1)` o liga, em qualquer tipo de build.
 `five_runtime_info()` devolve versão, tipo de build, núcleo 3, fixação da
 thread principal e estado do selo, para exibir em menus ou registrar.
@@ -369,3 +385,38 @@ python -B tools/profile_report.py build/exemplo-profile.jsonl --razor build/capt
 Opcionalmente, acrescente `--agent build/agent.jsonl` (saída de `performance watch --seconds 30` do `vita-agent-use`) e `--same-device-boot`. O relatório preserva o escopo do agente: CPU do sistema e submissões ao framebuffer, sem rebatizar esse número como FPS da GPU. `--same-device-boot` só deve ser usado se todos os arquivos vierem do mesmo aparelho, sem reinício entre as capturas. Para encontrar gargalos compare o mesmo trecho, resolução, clocks e estado de carregamento; capture imagens separadamente das janelas de medição.
 
 No PC, `python -B -m unittest discover -s tools -p test_profile_report.py` testa o cruzamento (fixtures sintéticas). `tools/test_profile_vita3k.py` verifica a coleta no emulador antes e depois do FXAA. Só o console confirma a disponibilidade das leituras físicas na combinação real de firmware e ferramentas.
+
+## Teste de hardware com a cidade procedural
+
+Execute `python -B tools/build.py --hardware-debug`. O pacote independente
+`build/FiveEngine-Debug.vpk` usa o ID `FIVE09001`, contém a cidade e roda
+sem limite de FPS configurado pela aplicação. Não requer dados externos,
+rede nem alteração de clocks. O módulo Razor é opcional.
+
+A versão 00.03 usa o empacotador do VitaSDK com as imagens PNG indexadas
+de 8 bits e o template em `examples/hardware/sce_sys`. A build verifica
+a ordem, a compressão, os nomes e as dimensões antes de substituir o VPK.
+Se estiver testando outra versão, confira o tamanho e o SHA-256 do pacote
+em `build/hardware-debug-report.json` antes de transferir.
+
+Ao abrir, o percurso automático inicia uma coleta de 120 segundos. O painel
+mostra REC e a janela atual. Aguarde END e use SELECT para repetir ou START
+para encerrar o app e concluir a escrita. O arquivo
+`ux0:data/fiveengine/profile.jsonl` recebe uma linha por janela completa.
+As sessões são acrescentadas ao arquivo. Separe-as por `session_us` e PID.
+
+- CPU 0–3 mostra a ocupação do sistema por núcleo. O quarto item de
+  `cpu_busy_pct` corresponde à CPU3. O selo inferior mostra se o teste de
+  execução na CPU3 passou. C3 used indica execução observada no núcleo por
+  streaming ou gravação na janela, sem atribuir ao app a carga do sistema.
+  O bit 3 de `cores_stream` e `cores_writer` identifica cada origem.
+- GPU mostra a atividade dos quadros fornecidos pelo Razor e o clock em MHz.
+  `razor_frame_busy_pct` usa a soma das durações de atividade dividida pela
+  soma das durações dos quadros válidos. Confira `razor_frames` e
+  `razor_result`. O campo `gpu_busy_pct` continua reservado à análise externa.
+  Leituras indisponíveis aparecem como -- ou null.
+- Free RAM/CDRAM mostra memória disponível ao app em MiB. O log contém
+  também memória física contígua livre em bytes, FPS do loop, tempos de
+  quadro, draws, triângulos, erros de recursos e de gravação.
+- No Vita3K use módulos automáticos e a fonte PGF do firmware. A implementação
+  parcial de PGF em modo HLE falhou na renderização do painel durante o teste.

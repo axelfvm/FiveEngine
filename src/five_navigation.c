@@ -9,12 +9,15 @@ unsigned five_nav_path(const FiveNavNode *nodes,unsigned n,const FiveNavEdge *ed
     for(unsigned step=0;step<n;step++){
         unsigned current=n;float best=FLT_MAX;
         for(unsigned i=0;i<n;i++)if(!s->closed[i]&&s->cost[i]<best){current=i;best=s->cost[i];}
-        if(current==n)break;s->closed[current]=1;if(current==to)break;
+        if(current==n)break;
+        s->closed[current]=1;if(current==to)break;
         for(unsigned i=0;i<nodes[current].count;i++){const FiveNavEdge *e=edges+nodes[current].first+i;
             float cost=best+e->cost;if(cost<s->cost[e->destination]){s->cost[e->destination]=cost;s->parent[e->destination]=current;}
         }
     }
-    if(s->cost[to]==FLT_MAX)return 0;unsigned length=1,cursor=to;
+    if(s->cost[to]==FLT_MAX)return 0;
+    unsigned length=1,cursor=to;
     while(cursor!=from){if(s->parent[cursor]==65535||length>=n)return 0;cursor=s->parent[cursor];length++;}
-    if(length>capacity)return 0;cursor=to;for(unsigned i=length;i>0;i--){out[i-1]=cursor;if(i>1)cursor=s->parent[cursor];}return length;
+    if(length>capacity)return 0;
+    cursor=to;for(unsigned i=length;i>0;i--){out[i-1]=cursor;if(i>1)cursor=s->parent[cursor];}return length;
 }

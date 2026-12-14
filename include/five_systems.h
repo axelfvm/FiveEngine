@@ -45,6 +45,9 @@ typedef struct {
 typedef struct {FiveVec3 direction;float ambient[3],color[3];} FiveLighting;
 /* Opaque BC1/2/3 (DDS DXT1/3/5), row-major blocks and power-of-two dimensions. */
 FiveTexture five_texture_bc(unsigned width,unsigned height,unsigned dxt,const void *blocks,unsigned bytes);
+/* BC mip chain: `levels` consecutive levels in DDS order (row-major blocks),
+ * each with sides of at least 16 pixels when levels > 1. Trilinear filtering. */
+FiveTexture five_texture_bc_levels(unsigned width,unsigned height,unsigned dxt,const void *blocks,unsigned bytes,unsigned levels);
 FiveMesh five_surface_compact(const FiveSurfaceVertex *vertices,unsigned count,const uint16_t *indices,unsigned index_count);
 FiveTexture five_texture_rgba(unsigned width,unsigned height,const uint32_t *pixels);
 /* Build and runtime information, for menus, logs or a custom HUD.
@@ -55,8 +58,9 @@ FiveTexture five_texture_rgba(unsigned width,unsigned height,const uint32_t *pix
 typedef struct {const char *version;int release,core3,main_pinned,overlay;} FiveRuntimeInfo;
 FiveRuntimeInfo five_runtime_info(void);
 /* Small debug stamp in the lower-right corner, drawn over everything:
- * version, build type, core 3 state and FPS. On by default in debug builds,
- * off in release builds. */
+ * version, build type and core 3 state (FPS stays in telemetry). Builds
+ * from tools/build.py embed it pre-rasterized: one texture draw per frame.
+ * On by default in debug builds, off in release builds. */
 void five_debug_overlay(int enabled);
 /* Mipmaps: power-of-two RGBA and PNG textures with sides of at least 8 pixels
  * get a full chain (down to 4 pixels) and trilinear filtering. Enabled by
@@ -125,6 +129,10 @@ void five_water_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *view_pr
 enum {FIVE_INSTANCE_MAX=64};
 FiveMesh five_instanced_create(const FiveSurfaceVertex *vertices,unsigned count,const uint16_t *indices,unsigned index_count,unsigned copies);
 void five_instanced_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *view_projection,const FiveBone *transforms,unsigned count);
+/* Instanced copy of a rigid surface mesh, created once and cached on the
+ * source (destroyed with it). 0 when unsupported (not a rigid surface, fewer
+ * than 4 replicas fit, or called while drawing). */
+FiveMesh five_mesh_instanced_twin(FiveMesh mesh);
 /* Replica capacity of an instanced mesh, 0 for any other mesh or handle. */
 unsigned five_mesh_instances(FiveMesh mesh);
 /* Moves the grid center used by five_water_draw, e.g. after a rebase. */
@@ -169,7 +177,12 @@ void five_debug_shutdown(void);
 #define FIVE_WORLD_CAPACITY 1024
 #endif
 typedef uint32_t FiveEntity;
-typedef struct {FiveMat4 transform;FiveMesh mesh;FiveMaterial material;FiveBounds bounds;float lod_distance;unsigned generation,live,transparent,no_shadow;const FiveBone *pose;unsigned bone_count;} FiveObject;
+/* Automatic LOD: lod_meshes[k] replaces mesh from lod_ranges[k] metres
+ * (increasing; zero entries unused). The draw list records the chosen mesh;
+ * shadows keep the base mesh. lod_distance remains the maximum draw range. */
+enum {FIVE_LOD_LEVELS=3};
+typedef struct {FiveMat4 transform;FiveMesh mesh;FiveMaterial material;FiveBounds bounds;float lod_distance;unsigned generation,live,transparent,no_shadow;const FiveBone *pose;unsigned bone_count;
+    FiveMesh lod_meshes[FIVE_LOD_LEVELS];float lod_ranges[FIVE_LOD_LEVELS];} FiveObject;
 /* DISTANCE: opaque near-first. STATE: opaque grouped by material, then mesh,
  * then distance, reducing GPU state changes on tile-based hardware.
  * Transparent objects are always drawn last, far-first. */
@@ -180,6 +193,12 @@ FiveEntity five_world_add(FiveWorld *world,const FiveObject *object);
 int five_world_remove(FiveWorld *world,FiveEntity entity);
 FiveObject *five_world_get(FiveWorld *world,FiveEntity entity);
 int five_world_set_order(FiveWorld *world,FiveDrawOrder order);
+/* Automatic instancing. Outside draw (load/update): every rigid mesh (base or
+ * LOD) used by at least min_objects live objects without pose is replaced in
+ * those objects by its instanced twin, so five_draw_submit batches them.
+ * Returns the number of mesh references replaced. Call again after adding
+ * objects; already-instanced meshes are left as they are. */
+unsigned five_world_auto_instance(FiveWorld *world,unsigned min_objects);
 /* Floating origin. Positions stay small floats around the camera; the
  * accumulated absolute offset is kept in double precision. */
 typedef struct {double x,y,z;float threshold,snap;} FiveOrigin;
@@ -206,6 +225,7 @@ typedef struct {
     unsigned blocker_count;
     unsigned order[FIVE_WORLD_CAPACITY],count,occluded;
     float distance[FIVE_WORLD_CAPACITY];
+    FiveMesh meshes[FIVE_WORLD_CAPACITY]; /* mesh chosen by automatic LOD */
 } FiveDrawList;
 typedef struct FiveDrawWorker FiveDrawWorker;
 int five_draw_prepare(FiveDrawList *list,const FiveWorld *world,const FiveMat4 *vp,FiveVec3 eye,

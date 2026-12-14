@@ -12,7 +12,8 @@ int five_world_stream_init(FiveWorldStream *s,FiveWorld *w,const FiveCellDesc *c
 }
 static void unload(FiveWorldStream *s,unsigned i){
     FiveCellState *a=s->state+i;if(a->entity)five_world_remove(s->world,a->entity);
-    if(a->mesh)five_mesh_destroy(a->mesh);if(a->blob)five_stream_release(a->blob);
+    if(a->mesh)five_mesh_destroy(a->mesh);
+    if(a->blob)five_stream_release(a->blob);
     s->gpu_used-=a->gpu_bytes;memset(a,0,sizeof *a);
 }
 void five_world_stream_update(FiveWorldStream *s,FiveVec3 eye,unsigned uploads){
@@ -27,7 +28,8 @@ void five_world_stream_update(FiveWorldStream *s,FiveVec3 eye,unsigned uploads){
         float dx=eye.x-(c->center.x-s->offset.x),dy=eye.y-(c->center.y-s->offset.y),dz=eye.z-(c->center.z-s->offset.z);
         if(a->mesh||a->failed||dx*dx+dy*dy+dz*dz>c->load_distance*c->load_distance)continue;
         if(!a->blob)a->blob=five_stream_request(c->name,c->offset,c->bytes);
-        if(!a->blob)continue;FiveStreamState state=five_stream_state(a->blob);
+        if(!a->blob)continue;
+        FiveStreamState state=five_stream_state(a->blob);
         if(state==FIVE_STREAM_FAILED){five_stream_release(a->blob);a->blob=0;a->failed=1;continue;}
         if(state!=FIVE_STREAM_READY||!uploads)continue;
         unsigned bytes=0;const void *data=five_stream_data(a->blob,&bytes);uint32_t h[4];

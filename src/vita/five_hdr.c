@@ -55,14 +55,16 @@ vita2d_texture *hdr_target(unsigned w,unsigned h){
  return t;
 }
 static int register_program(SceGxmShaderPatcher *p,const SceGxmProgram *v,SceGxmShaderPatcherId *id){
- if(registered_count>=16||sceGxmShaderPatcherRegisterProgram(p,v,id)<0)return 0;registered[registered_count++]=*id;return 1;
+ if(registered_count>=16||sceGxmShaderPatcherRegisterProgram(p,v,id)<0)return 0;
+ registered[registered_count++]=*id;return 1;
 }
 static int register_fragment(const unsigned char *bytes,const SceGxmProgram *vp,SceGxmOutputRegisterFormat format,const SceGxmBlendInfo *blend,SceGxmFragmentProgram **out){
  SceGxmShaderPatcher *p=vita2d_get_shader_patcher();SceGxmShaderPatcherId id;
  return register_program(p,(const void*)bytes,&id)&&sceGxmShaderPatcherCreateFragmentProgram(p,id,format,SCE_GXM_MULTISAMPLE_NONE,blend,vp,out)>=0;
 }
 static int hdr_open(void){
- if(attempted)return opened;attempted=1;
+ if(attempted)return opened;
+ attempted=1;
  visual=(FiveHdrVisual){{configuration.curve[0],configuration.curve[1],configuration.curve[2]},.0001f,16.f,configuration.adaptation_speed,0,8};
  SceGxmShaderPatcher *p=vita2d_get_shader_patcher();const SceGxmProgram *v=(const void*)five_fullscreen_v;SceGxmShaderPatcherId id;
  if(!register_program(p,v,&id))goto fail;
@@ -107,7 +109,8 @@ int hdr_scene_active(void){return active;}
 void hdr_camera_cut(void){cut_required=1;last_time=0;}
 void hdr_diagnostic(unsigned flags){diagnostic=flags&8388608?3:flags&256?2:flags&4096?1:0;}
 void hdr_clear(uint32_t color){
- if(!hdr_open())return;SceGxmContext *c=vita2d_get_context();
+ if(!hdr_open())return;
+ SceGxmContext *c=vita2d_get_context();
  sceGxmSetCullMode(c,SCE_GXM_CULL_NONE);
  sceGxmSetFrontDepthFunc(c,SCE_GXM_DEPTH_FUNC_ALWAYS);sceGxmSetBackDepthFunc(c,SCE_GXM_DEPTH_FUNC_ALWAYS);
  sceGxmSetFrontDepthWriteEnable(c,SCE_GXM_DEPTH_WRITE_ENABLED);sceGxmSetBackDepthWriteEnable(c,SCE_GXM_DEPTH_WRITE_ENABLED);

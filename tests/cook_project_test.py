@@ -36,6 +36,28 @@ class CookerTests(unittest.TestCase):
         self.edit('project.json',lambda v:v['assets']['cube'].update(materials={'A':'warm','B':'cool'}))
         self.edit('cube.prefab.json',lambda v:v.pop('material'))
         report=self.run_cook();self.assertEqual(len(report['mesh_groups']['cube']),2);self.assertEqual(report['scenes']['gallery']['nodes'],8)
+    def test_static_batch_merges_static_nodes_per_sector_on_pc(self):
+        def scene(s):
+            s['static_batch']={'sector':128}
+            s['nodes'][0]['static']=True
+            for i,x in enumerate((10,20,30)):s['nodes'].append({'id':'crate%d'%i,'mesh':'cube','material':'warm','position':[x,0,5],'scale':[2,2,2],'static':True})
+            s['nodes'][1]['children'][0]['static']=True  # under a behavior: must stay dynamic
+        self.edit('gallery.scene.json',scene)
+        report=self.run_cook();info=report['scenes']['gallery']['static_batch']
+        self.assertEqual(info,dict(sector=128.0,groups=2,merged_nodes=4,baked_nodes=2))
+        self.assertEqual(report['scenes']['gallery']['nodes'],7+2)
+        baked=sorted(k for k in report['assets'] if k.startswith('baked:gallery:'))
+        self.assertEqual(len(baked),2)
+        cube=(self.out/report['assets']['cube']['path']).read_bytes();cv=struct.unpack_from('<I',cube,8)[0]
+        crates=(self.out/report['assets'][[k for k in baked if '_warm_' in k][0]]['path']).read_bytes()
+        nv,ni=struct.unpack_from('<II',crates,8);self.assertEqual(nv,3*cv)
+        first=struct.unpack_from('<8f',cube,16);merged=struct.unpack_from('<8f',crates,16)
+        # Scale 2, translation (10,0,5); sector (0,0) origin.
+        for k in range(3):self.assertAlmostEqual(merged[k],first[k]*2+(10,0,5)[k],places=4)
+        self.assertAlmostEqual(sum(c*c for c in merged[3:6]),1.0,places=4)
+        # The cube mesh still serves the dynamic node; the floor mesh is no longer resident.
+        ids=report['scenes']['gallery']['assets']
+        self.assertIn(report['assets']['cube']['id'],ids);self.assertNotIn(report['assets']['floor']['id'],ids)
     def test_missing_reference_preserves_previous_build(self):
         first=self.run_cook();manifest=(self.out/'project.f5p').read_bytes()
         self.edit('gallery.scene.json',lambda p:p['nodes'][0].update(mesh='missing'))

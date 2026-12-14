@@ -13,6 +13,9 @@ unsigned five_profile_percentile(const unsigned *bins,unsigned count,unsigned to
                                  unsigned percent,unsigned step,unsigned maximum);
 void five_profile_frame(uint64_t start,uint64_t before,uint64_t ready,uint64_t submitted,uint64_t end,
                         unsigned post_wait_us,const FiveStats *stats);
+#ifdef FIVE_HARDWARE_DEBUG
+const char *five_hardware_status(void);
+#endif
 void five_profile_reset(void);
 void five_profile_flag(const char *root);
 int five_profile_json(char *out,unsigned size);

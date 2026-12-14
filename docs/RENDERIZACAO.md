@@ -59,6 +59,17 @@ uma tentativa de destruir textura ainda retida é rejeitada. Alterações de
 material exigem criar uma nova descrição/recurso; não há setter de edição
 in-place na API pública.
 
+## Malhas na memória de vídeo (CDRAM)
+
+As superfícies estáticas (comuns, compactas, skinning, instâncias e água) são
+alocadas num pool único de 32 MiB na CDRAM, a memória ligada à GPU, com um
+suballocador por primeiro encaixe que junta espaços livres vizinhos
+(`FIVE_CDRAM_POOL_BYTES` muda o tamanho). Se o pool encher ou não puder ser
+criado, a malha volta à memória principal, como antes. A telemetria mostra
+`mesh_pool_bytes`, `mesh_pool_used`, `mesh_pool_peak` e `mesh_pool_fallbacks`.
+O ganho de banda só aparece no Vita físico; no Vita3K o custo ficou dentro da
+variação das medições.
+
 ## Mipmaps
 
 Texturas RGBA e PNG com lados em potência de dois a partir de 8 px ganham uma
@@ -67,9 +78,10 @@ pixels, e filtragem trilinear. Objetos distantes deixam de cintilar e a GPU lê
 menos memória por pixel. A cadeia ocupa cerca de 33% a mais; use
 `five_texture_memory(w, h)` para orçamentos (cidade, terreno e bundle já
 usam). `five_texture_mipmaps(0)` desliga para as texturas criadas depois.
-Texturas BC (DDS do bundle) ainda usam um único nível, escolhido pela
-distância da página. A média é feita nos valores sRGB armazenados, sem
-conversão para linear.
+Texturas BC (DDS do bundle) sobem a cadeia a partir do nível escolhido pela
+distância da página, enquanto os níveis tiverem pelo menos 16 px
+(`five_texture_bc_levels`), com filtragem trilinear. A média dos níveis RGBA
+é feita nos valores sRGB armazenados, sem conversão para linear.
 
 ## Desenhos pré-computados
 

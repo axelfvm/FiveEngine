@@ -177,14 +177,23 @@ static int diffuse(const FiveBundleComponent *c,unsigned scene,unsigned tier,uns
             return 1;
         }
     }
-    unsigned x=0,h=0,native=0;
-    if(!decode_dds(c,texture,level,mip,id,w,&x,&h,&native))return 0;
+    /* End of the following level records of at least 16 px, for BC chains. */
+    unsigned gather_to=0;
+    for(unsigned next=mip+1;item(b,levels,next);next++){
+        unsigned f=fields(b,item(b,levels,next),"Level",4),lw=0,lh=0,lf=0,lt=0;
+        if(!f||!number(b,item(b,f,0),&lw)||!number(b,item(b,f,1),&lh)||!number(b,item(b,f,2),&lf)||
+           !number(b,item(b,f,3),&lt)||lw<16||lh<16)break;
+        gather_to=lt;
+    }
+    unsigned x=0,h=0,native=0,chain=1;
+    if(!decode_dds(c,texture,level,mip,id,w,&x,&h,&native,gather_to,&chain))return 0;
     unsigned bytes=five_texture_memory(x,h);
-    unsigned compressed=x*h/(native==1?2:1);
+    unsigned compressed=0;
+    for(unsigned l=0;l<chain;l++)compressed+=((x>>l)/4)*((h>>l)/4)*(native==1?8:16);
     if(native)bytes=((compressed+4095u)&~4095u);
     FiveBundleTexture *slot=owner?texture_slot(owner,bytes):NULL;
     if(owner&&!slot)return 0;
-    surface->texture=native?five_texture_bc(x,h,native,w->pixels,compressed):five_texture_rgba(x,h,w->pixels);
+    surface->texture=native?five_texture_bc_levels(x,h,native,w->pixels,compressed,chain):five_texture_rgba(x,h,w->pixels);
     if(native&&surface->texture)owner->compressed_uploads++;
     if(!surface->texture)return 0;
     if(slot){

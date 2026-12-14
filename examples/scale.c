@@ -172,7 +172,9 @@ static void unload(void *user){
     (void)user;
     five_draw_worker_destroy(worker);
     for(unsigned i=0;i<MATERIALS;i++){if(materials[i])five_material_destroy(materials[i]);if(textures[i])five_texture_destroy(textures[i]);
-        if(flat_materials[i])five_material_destroy(flat_materials[i]);if(flat_textures[i])five_texture_destroy(flat_textures[i]);}
+        if(flat_materials[i])five_material_destroy(flat_materials[i]);
+        if(flat_textures[i])five_texture_destroy(flat_textures[i]);
+    }
     for(unsigned i=0;i<MESHES;i++){if(meshes[i])five_mesh_destroy(meshes[i]);if(instanced[i])five_mesh_destroy(instanced[i]);}
 }
 int main(void){

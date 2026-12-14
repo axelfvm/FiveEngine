@@ -160,6 +160,19 @@ Rotações produzem caixas conservadoras; não é colisão exata com triângulos
 `five_scene_colliders` fornece um array emprestado para consultas ou para
 `five_character_step`. A cena não move o personagem automaticamente.
 
+### Junção estática por setores
+
+Com `"static_batch": {"sector": 128}` na cena, o cozinhador junta no PC os nós
+com `"static": true` que não têm comportamentos (nem eles nem os ancestrais) e
+não usam `lod_distance`. As malhas vão para o espaço do mundo, relativas à
+origem de cada setor quadrado, com normais pela inversa transposta, e são
+agrupadas por setor, material e flag de sombra, divididas a cada 65.535
+vértices ou índices. Cada grupo vira um nó `__static/...` com uma malha F5M1
+própria. Os nós originais permanecem sem malha, preservando ids, hierarquia e
+colisores. As malhas que só serviam a esses nós saem do conjunto residente da
+cena. O relatório registra `static_batch` com setores, grupos e nós juntados.
+Use para cenário fixo; objetos repetidos e móveis rendem mais com instancing.
+
 ## Prefabs e IDs persistentes
 
 Um prefab é um JSON com a descrição de um nó, incluindo filhos. A instância
