@@ -2,6 +2,31 @@
 
 [Índice do manual](README.md)
 
+## FXAA opcional
+
+`five_post_mode(FIVE_POST_FXAA)` liga uma passagem leve de antisserrilhamento.
+O padrão é `FIVE_POST_DIRECT`, sem alvo extra no caminho LDR. Use
+`FIVE_POST_COPY` como controle para comparar composição com e sem filtro.
+A configuração deve ser feita em load/update na thread de apresentação;
+falha de configuração conserva o modo anterior.
+
+A cena LDR pode usar um alvo de cor RGBA8 com profundidade (cerca de 4 MiB
+adicionais em 960 × 544, antes das alocações do driver). No HDR, o FXAA lê
+a saída já resolvida pelo tone mapping. A resolução usada pelo filtro é a
+da textura fonte. Não há MSAA nem histórico entre quadros; o filtro não
+substitui mipmaps.
+
+Deixe o desenho da cena em `FiveApplication.draw` e registre o HUD em
+`five_post_overlay(desenhar_hud, contexto)`. O callback roda depois do
+pós-processamento, em 960 × 544; passar NULL o remove. HUD desenhado dentro
+da cena também recebe o filtro.
+
+O exemplo `python -B tools/build.py --benchmark fxaa` alterna Direto à
+esquerda, Cópia à direita, FXAA para cima e HDR para baixo. O teste isolado
+`tools/test_fxaa_vita3k.py` confere bordas, regiões planas, HUD e troca entre
+LDR/HDR. `five_post_stats()` separa quadros filtrados, cópias e falhas;
+os tempos são da espera/submissão na CPU, não medições diretas da GPU.
+
 ## Primeiro desenho com material
 
 Uma superfície reúne posições, normais e UVs. O material define textura,

@@ -54,6 +54,11 @@
     "program": "e8617c40b1704a1e202d17a0e9bcfadbe7bd42f748e5c54911d0c7e7c3e3e5e8",
     "compiler": "64abd485066d4cc191cb565fdc8aa30c616fb492431c1852707969f042b3dcc5"
   },
+  "post_fxaa_f": {
+    "source": "f809be760b0e1c477680de1dd8175e5908d13c3291537f74dd67d9a7020a51e5",
+    "program": "4382ffe90ff18b8498916f4c5ef9b78be28923d2847b10b3a5cb9de8ac7dbf96",
+    "compiler": "64abd485066d4cc191cb565fdc8aa30c616fb492431c1852707969f042b3dcc5"
+  },
   "shadow_f": {
     "source": "a1d029806c7c4c505171dc11b95293a3d8e408e1aa157e2ce729a7db1a292007",
     "program": "405179add4406fea2af7f455651b6133db880d92ef89f686e9faca6f9658741d",

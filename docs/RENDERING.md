@@ -6,6 +6,43 @@ banks or mission assumptions. The library does not change Vita clocks. Tests
 use a disposable sandbox package, preserving the final package and canonical
 content outside this repository.
 
+## Optional FXAA and unfiltered overlay
+
+The default `FIVE_POST_DIRECT` adds no offscreen target to an LDR application.
+Call `five_post_mode(FIVE_POST_FXAA)` from load or update to opt in. A failed
+configuration leaves the previous mode unchanged. `FIVE_POST_COPY` is an
+unfiltered control that uses the same offscreen LDR scene path. Applications
+may switch back to DIRECT without restarting. The scene stays RGBA8 in LDR;
+HDR reuses its existing display-encoded tone mapping output. The app is never
+asked to draw its scene twice.
+
+Register HUD/UI drawing with `five_post_overlay(callback, user)` and remove
+those draws from the scene callback. The overlay runs after composition, with
+the 960 × 544 viewport in all three modes. It is not filtered. A NULL callback
+clears the overlay. Enabling FXAA for an application that still draws a HUD
+inside the scene will filter that HUD too.
+
+FXAA only samples the composed color. It early-outs on low contrast, uses the
+source dimensions for texel offsets and clamps edges. It does not supply
+temporal anti-aliasing, replace mipmaps, or enable MSAA. Without HDR the extra
+native-size color/depth target costs about 4 MiB before driver allocations.
+The renderer waits before sampling the finished offscreen image and fences its
+lifetime when switching modes.
+
+`five_post_stats()` reports the selected mode (not an assertion that every
+frame used it), actual filtered and copy frame counts, errors/fallbacks, and
+the last scene wait and composition submission in microseconds. These are
+host-side timings, not GPU timestamps.
+
+Build a procedural comparison with `python -B tools/build.py --benchmark fxaa`.
+The sample controls are Left (direct), Right (copy), Up (FXAA) and Down
+(toggle HDR). The isolated image test is
+`python -B tools/test_fxaa_vita3k.py --emulator <native-bridge-exe> --firmware <profile>`.
+It checks unchanged direct/copy output, changed edge pixels, untouched flat
+areas and overlay, and mode round-trips including HDR. Reports are written in
+`build/fxaa-validation`. Neither the sample nor the image checks establish
+performance on a physical Vita.
+
 ## Fast opaque surfaces
 
 `five_opaque_prepare` registers two cheaper fragment programs; call it during

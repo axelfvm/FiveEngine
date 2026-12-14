@@ -134,6 +134,7 @@ void five_rectangle(float x,float y,float w,float h,uint32_t color){
     if(!drawing)return;vita2d_draw_rectangle(x,y,w,h,color);stats.draw_calls++;stats.triangles+=2;
 }
 #include "surface.inc"
+#include "five_post.inc"
 static uint32_t buttons(unsigned raw){
     const unsigned native[]={SCE_CTRL_UP,SCE_CTRL_DOWN,SCE_CTRL_LEFT,SCE_CTRL_RIGHT,SCE_CTRL_CROSS,SCE_CTRL_CIRCLE,SCE_CTRL_SQUARE,SCE_CTRL_TRIANGLE,SCE_CTRL_LTRIGGER,SCE_CTRL_RTRIGGER,SCE_CTRL_START,SCE_CTRL_SELECT};
     uint32_t mapped=0;for(unsigned i=0;i<12;i++)if(raw&native[i])mapped|=1u<<i;return mapped;
@@ -171,15 +172,22 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         stats.material_hits=stats.matrix_hits=0;
 #endif
         begin_surface_pass();
-        vita2d_texture *target=hdr_begin_target();hdr_scene_mode(target!=NULL);vita2d_start_drawing_advanced(target,0);
-        if(target){sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),vita2d_texture_get_width(target)-1,vita2d_texture_get_height(target)-1);hdr_clear(config.clear_color);}else{sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),959,543);vita2d_clear_screen();}
+        vita2d_texture *target=hdr_begin_target();
+        int using_hdr=target!=NULL;
+        if(!target)target=post_target();
+        hdr_scene_mode(using_hdr);vita2d_start_drawing_advanced(target,0);
+        if(using_hdr){sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),vita2d_texture_get_width(target)-1,vita2d_texture_get_height(target)-1);hdr_clear(config.clear_color);}
+        else{sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),959,543);vita2d_clear_screen();}
         drawing=1;stats.draw_calls=stats.triangles=0;
         app->draw(app->user);drawing=0;
+        post_counters.scene_wait_us=post_counters.present_submit_us=0;
         if(target){
-            vita2d_end_drawing();vita2d_wait_rendering_done();vita2d_texture *resolved=hdr_resolve(target);
-            vita2d_start_drawing();sceGxmSetDefaultRegionClipAndViewport(vita2d_get_context(),959,543);
-            if(resolved)vita2d_draw_texture_scale(resolved,0,0,960.f/vita2d_texture_get_width(resolved),544.f/vita2d_texture_get_height(resolved));
+            vita2d_end_drawing();uint64_t wait=sceKernelGetProcessTimeWide();vita2d_wait_rendering_done();
+            post_counters.scene_wait_us=(unsigned)(sceKernelGetProcessTimeWide()-wait);
+            vita2d_texture *resolved=using_hdr?hdr_resolve(target):target;
+            vita2d_start_drawing();post_screen_state();post_present(resolved);
         }
+        if(post_overlay){post_screen_state();drawing=1;post_overlay(post_overlay_user);drawing=0;}
         frame_buffers_arm_end();vita2d_end_drawing();frame_buffers_finish();uint64_t submitted=sceKernelGetProcessTimeWide();
         render_us+=submitted-before;submissions+=submitted-ready;
         vita2d_swap_buffers();if(config.fps==30)sceDisplayWaitVblankStart();frames++;stats.frames++;
@@ -194,7 +202,7 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         }
     }
     frame_buffers_wait_idle();if(app->unload)app->unload(app->user);
-    five_debug_shutdown();five_stream_shutdown();five_audio_shutdown();five_shadow_configure(NULL);hdr_shutdown();
+    five_debug_shutdown();five_stream_shutdown();five_audio_shutdown();five_shadow_configure(NULL);hdr_shutdown();post_shutdown();
     for(unsigned i=0;i<RESOURCE_CAPACITY;i++)if(materials[i].live)five_material_destroy((materials[i].generation<<8)|(i+1));
     surface_shutdown();
     for(unsigned i=0;i<RESOURCE_CAPACITY;i++){

@@ -81,6 +81,16 @@ int five_opaque_prepare(void);
 void five_opaque_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *vp,FiveOpaqueStyle style);
 void five_surface_draw(FiveMesh mesh,FiveMaterial material,const FiveMat4 *model,const FiveMat4 *view_projection);
 int five_lighting_set(const FiveLighting *lighting);
+/* Optional LDR post-processing. DIRECT is the default and adds no target.
+ * Set modes from load/update, not while drawing. COPY is a diagnostic control. */
+typedef enum {FIVE_POST_DIRECT=0,FIVE_POST_COPY=1,FIVE_POST_FXAA=2} FivePostMode;
+typedef struct {FivePostMode mode;unsigned copy_frames,fxaa_frames,fallback_frames,errors,scene_wait_us,present_submit_us;} FivePostStats;
+int five_post_mode(FivePostMode mode);
+/* Registers a separate native-resolution draw after the scene composition.
+ * NULL clears it. App code must move HUD drawing out of its scene callback. */
+int five_post_overlay(void (*draw)(void *),void *user);
+FivePostStats five_post_stats(void);
+
 /* Bounded forward lights. direction=(0,0,0) selects a point light; otherwise
  * cone_cos in [-1,1) selects a spot. All positions are world-space. */
 typedef struct {FiveVec3 position,direction;float color[3],radius,intensity,cone_cos;} FiveLocalLight;

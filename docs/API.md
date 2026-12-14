@@ -31,6 +31,9 @@ próprios. Não compartilhe estado mutável dos serviços entre threads externas
 | `five_run` | Inicializa backend e executa callbacks; 0 ao encerrar normalmente, 1 para configuração inválida/execução já ativa, 2 para falha inicial do renderer, 3 para load malsucedido |
 | `five_quit` | Solicita saída do loop; não destrói imediatamente todos os recursos no ponto da chamada |
 | `five_stats` | Ponteiro para estatísticas internas; trate como somente leitura |
+| `five_post_mode` | Seleciona `FIVE_POST_DIRECT` (padrão), `FIVE_POST_COPY` (controle sem filtro) ou `FIVE_POST_FXAA` durante load/update, na thread de apresentação; 0 indica configuração inválida ou falha, preservando a configuração anterior |
+| `five_post_overlay` | Registra callback e contexto para desenhar depois da composição, no viewport 960 × 544; NULL limpa a etapa. Mova o HUD para esse callback para não filtrá-lo |
+| `five_post_stats` | Copia modo selecionado, contadores de cópia, FXAA, fallback e erros, e o último tempo de espera/submissão do pós em microssegundos |
 | `five_axis` | Normaliza byte de analógico em -1..1 com deadzone; neutro em 128 |
 | `five_identity` | Matriz identidade 4x4 |
 | `five_multiply` | Produto a*b por convenção column-major |
