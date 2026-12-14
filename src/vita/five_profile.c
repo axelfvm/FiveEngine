@@ -1,4 +1,6 @@
 #include "internal/profile.h"
+#include "internal/cores.h"
+#include <stdatomic.h>
 #include "internal/platform.h"
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
@@ -18,7 +20,6 @@ static struct {
     FiveCpuReading initial;
     FiveProfileSample latest;
     ProfileWindow window;
-    char log[512];
 } profile;
 static unsigned u32(uint64_t v){return v>UINT_MAX?UINT_MAX:(unsigned)v;}
 static FiveCpuReading read_cpu(void){
@@ -37,18 +38,86 @@ static FiveCpuReading read_cpu(void){
     }
     return out;
 }
+/* One producer and one consumer. A full 120-second capture fits even if
+ * storage stalls. Sessions share the writer until the runtime shuts down. */
+enum { LOG_CAPACITY=128 };
+typedef struct { FiveProfileSample sample; unsigned active; } LogEntry;
+static struct {
+    LogEntry entries[LOG_CAPACITY];
+    atomic_uint head,tail,errors;
+    char path[512];
+} writer;
+static SceUID log_thread=-1,log_wake=-1;
+static int format_sample(char *out,unsigned size,const FiveProfileSample *s,unsigned active);
+
+static int append_sample(const LogEntry *entry){
+    char text[1024];
+    int bytes=format_sample(text,sizeof text,&entry->sample,entry->active);
+    if(!bytes)return 0;
+    FILE *file=fopen(writer.path,"ab");
+    if(!file)return 0;
+    int written=fprintf(file,"%s\n",text);
+    return fclose(file)==0&&written==bytes+1;
+}
+static int log_worker(SceSize size,void *args){
+    (void)size;(void)args;
+    unsigned tail=0;
+    while(sceKernelWaitSema(log_wake,1,NULL)>=0){
+        /* One token per entry plus a final token for shutdown. */
+        if(tail==atomic_load_explicit(&writer.head,memory_order_acquire))break;
+        if(!append_sample(&writer.entries[tail%LOG_CAPACITY]))
+            atomic_fetch_add(&writer.errors,1);
+        atomic_store_explicit(&writer.tail,++tail,memory_order_release);
+    }
+    return 0;
+}
+static void start_writer(void){
+    if(log_thread>=0)return;
+    const char *root=five_runtime_root();
+    if(!root||!five_data_path(writer.path,sizeof writer.path,root,"profile.jsonl"))return;
+    log_wake=sceKernelCreateSema("FiveProfileWake",0,0,LOG_CAPACITY+1,NULL);
+    if(log_wake<0)return;
+    log_thread=sceKernelCreateThread("FiveProfile",log_worker,0x10000101,32768,0,five_cores_support_mask(),NULL);
+    if(log_thread>=0&&sceKernelStartThread(log_thread,0,NULL)>=0)return;
+    if(log_thread>=0)sceKernelDeleteThread(log_thread);
+    sceKernelDeleteSema(log_wake);
+    log_thread=log_wake=-1;
+}
+static void enqueue_sample(const FiveProfileSample *s,unsigned active){
+    unsigned head=atomic_load_explicit(&writer.head,memory_order_relaxed);
+    if(log_thread<0||head-atomic_load_explicit(&writer.tail,memory_order_acquire)>=LOG_CAPACITY){
+        atomic_fetch_add(&writer.errors,1);
+        return;
+    }
+    writer.entries[head%LOG_CAPACITY]=(LogEntry){*s,active};
+    atomic_store_explicit(&writer.head,head+1,memory_order_release);
+    sceKernelSignalSema(log_wake,1);
+}
+unsigned five_profile_log_errors(void){return atomic_load(&writer.errors);}
+void five_profile_reset(void){
+    if(log_thread>=0){
+        sceKernelSignalSema(log_wake,1);
+        sceKernelWaitThreadEnd(log_thread,NULL,NULL);
+        sceKernelDeleteThread(log_thread);
+        sceKernelDeleteSema(log_wake);
+        log_thread=log_wake=-1;
+    }
+    atomic_store(&writer.head,0);
+    atomic_store(&writer.tail,0);
+    atomic_store(&writer.errors,0);
+    memset(&profile,0,sizeof profile);
+}
 int five_profile_start(unsigned ms){
     if(!five_runtime_ready()||five_runtime_drawing()||ms<1000||ms>120000||profile.pending||profile.live)return 0;
     memset(&profile,0,sizeof profile);
     profile.pending=ms;
-    const char *root=five_runtime_root();
-    if(root&&!five_data_path(profile.log,sizeof profile.log,root,"profile.jsonl"))profile.log[0]=0;
+    start_writer();
     return 1;
 }
 void five_profile_stop(void){
     if(!five_runtime_drawing()){profile.pending=profile.live=0;}
 }
-void five_profile_reset(void){memset(&profile,0,sizeof profile);}
+
 int five_profile_active(void){return profile.pending||profile.live;}
 int five_profile_latest(FiveProfileSample *out){
     if(!out||!profile.ever)return 0;
@@ -58,9 +127,7 @@ static void pct(char text[12],unsigned valid,unsigned bp){
     if(valid)snprintf(text,12,"%u.%02u",bp/100u,bp%100u);
     else memcpy(text,"null",5);
 }
-int five_profile_json(char *out,unsigned size){
-    if(!out||!size||!profile.ever)return 0;
-    const FiveProfileSample *s=&profile.latest;
+static int format_sample(char *out,unsigned size,const FiveProfileSample *s,unsigned active){
     char value[4][12],mem[96];
     for(unsigned i=0;i<4;i++)pct(value[i],s->cpu_valid_mask&(1u<<i),s->cpu_busy_bp[i]);
     if(s->memory_valid)snprintf(mem,sizeof mem,"{\"user\":%u,\"cdram\":%u,\"phycont\":%u}",s->free_user,s->free_cdram,s->free_phycont);
@@ -73,13 +140,17 @@ int five_profile_json(char *out,unsigned size){
         "\"frame_max_us\":%u,\"update_mean_us\":%u,\"fence_mean_us\":%u,\"submit_mean_us\":%u,"
         "\"post_wait_mean_us\":%u,\"present_mean_us\":%u,\"gap_mean_us\":%u,"
         "\"peak_draws\":%u,\"peak_triangles\":%u,\"peak_mesh_bytes\":%u,\"resource_errors\":%u,\"memory_free_bytes\":%s}",
-        (unsigned)five_profile_active(),s->pid,(unsigned long long)s->session_us,s->window,
+        active,s->pid,(unsigned long long)s->session_us,s->window,
         (unsigned long long)s->begin_us,(unsigned long long)s->end_us,(unsigned long long)s->frames,
         s->os_cpu_result,s->cpu_active_mask,s->cpu_valid_mask,value[0],value[1],value[2],value[3],
         s->frame_mean_us,s->frame_p95_upper_us,s->frame_max_us,s->update_mean_us,s->fence_mean_us,
         s->submit_mean_us,s->post_wait_mean_us,s->present_mean_us,s->gap_mean_us,
         s->peak_draws,s->peak_triangles,s->peak_mesh_bytes,s->resource_errors,mem);
     return n>0&&(unsigned)n<size?n:0;
+}
+int five_profile_json(char *out,unsigned size){
+    if(!out||!size||!profile.ever)return 0;
+    return format_sample(out,size,&profile.latest,five_profile_active());
 }
 void five_profile_flag(const char *root){
     if(five_profile_active())return;
@@ -134,9 +205,5 @@ void five_profile_frame(uint64_t start,uint64_t before,uint64_t ready,uint64_t s
     s->free_phycont=s->memory_valid?(unsigned)mem.size_phycont:0;
     profile.initial=last;profile.ever=1;profile.live=last.time_us<profile.until_us;
     memset(w,0,sizeof *w);
-    if(profile.log[0]){
-        char text[1024];int bytes=five_profile_json(text,sizeof text);
-        FILE *f=bytes?fopen(profile.log,"ab"):NULL;
-        if(f){fprintf(f,"%s\n",text);fclose(f);}
-    }
+    enqueue_sample(s,profile.live);
 }

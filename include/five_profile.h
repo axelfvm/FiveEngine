@@ -26,6 +26,8 @@ typedef struct {
 int five_profile_start(unsigned duration_ms);
 void five_profile_stop(void);
 int five_profile_active(void);
+/* Windows dropped or failed during asynchronous logging since runtime startup. */
+unsigned five_profile_log_errors(void);
 int five_profile_latest(FiveProfileSample *out);
 
 #ifdef __cplusplus

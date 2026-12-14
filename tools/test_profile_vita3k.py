@@ -72,7 +72,11 @@ def run(exe, firmware):
             ack=wait(lambda:(mail/(key+'.json')).exists(),12)
             assert json.loads((mail/(key+'.json')).read_text())['ok']
             fxaa=wait(lambda:next((r for r in rows(profile) if r['window']>=5 and r['post_wait_mean_us']>0),None))
-            records=rows(profile)
+            wait(lambda:any(r['active']==0 for r in rows(profile)))
+            records=[json.loads(line) for line in profile.read_text(encoding='utf-8').splitlines()]
+            assert [r['window'] for r in records]==list(range(1,len(records)+1))
+            assert all(r['active']==1 for r in records[:-1]) and records[-1]['active']==0
+            assert records[-1]['end_us']-direct['session_us']>=30000000
             assert direct['post_wait_mean_us']==0 and fxaa['post_wait_mean_us']>0
             assert all(x['schema']==1 and x['frames']>0 and x['session_us']==direct['session_us'] for x in records)
             assert all(x['begin_us']<x['end_us'] and x['frame_max_us']>=x['frame_p95_upper_us']>0 for x in records)

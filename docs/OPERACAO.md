@@ -56,10 +56,13 @@ desativado.
 
 `python -B tools/build.py` gera o build de debug: selo de debug ligado por
 padrão e símbolos de depuração (`-g`). `--release` gera o de release, com o
-selo desligado por padrão. Os dois usam as mesmas otimizações. A versão é o
-commit atual, com `-dirty` quando há fontes alterados sem commit; o
-`build-report.json` registra `config` e `version`, e a telemetria `release` e
-`build`.
+selo desligado por padrão. Os dois usam as mesmas otimizações. O campo `APP_VER` do VPK
+usa `application.version` do projeto (padrão `00.01`) ou `00.02` nos exemplos
+internos. A build confere esse valor em `sce_sys/param.sfo` dentro do pacote
+e o registra em `app_version` no `build-report.json`. O campo `version` do
+relatório e o campo `build` da telemetria identificam o commit, com sufixo
+`-dirty` quando há alterações em arquivos rastreados. O tipo de compilação
+aparece em `config` no relatório e em `release` na telemetria.
 
 O selo fica no canto inferior direito, em letras pequenas sobre tudo: versão,
 tipo de build, estado do núcleo 3 e FPS. `five_debug_overlay(0)` o desliga e
@@ -342,6 +345,15 @@ do tempo total.
 ## Perfil sob demanda (Vita)
 
 Desligado por padrão. Numa build debug, crie um arquivo vazio `five-profile.flag` no `data_root` e reinicie o app para gravar 30 segundos em `profile.jsonl`, na mesma pasta. Retire o marcador para desativar na próxima abertura. Para controle pelo app, use `#include "five_profile.h"` e `five_profile_start(30000)` no carregamento ou no update; `five_profile_stop()` interrompe (mantém as janelas completas), e `five_profile_latest(&sample)` lê a última janela. O servidor de diagnóstico, se ligado pelo app, também expõe o último perfil em `/status`. Não há comando remoto novo nem alteração de clocks.
+
+A cada janela completa, a thread principal coloca uma cópia da amostra numa
+fila de 128 entradas. Uma thread independente do servidor HTTP formata o JSON
+e grava `profile.jsonl`. A última janela pode aparecer em memória antes de
+chegar ao arquivo. `five_profile_stop()` permite que a fila continue escoando.
+Ao encerrar a aplicação normalmente, a engine aguarda as gravações pendentes.
+Se a fila lotar, a nova janela fica fora do arquivo. Consulte
+`five_profile_log_errors()` para contar descartes e falhas de gravação desde
+o início da execução. Use uma raiz gravável para persistir o perfil.
 
 Cada janela inclui timestamps monotônicos do kernel, PID, quadros concluídos pelo loop, média/p95 aproximado por faixas de 1 ms (limite superior) e máximo do frame, update, espera por slots, submissão, espera do pós-processamento (já incluída na submissão), apresentação, intervalo entre quadros, picos de draws/triângulos/malhas, erros e memória livre por tipo. Os tempos de estágio são tempo de parede na CPU, não tempo agendado de CPU nem execução da GPU. A memória livre reporta somente o que a API do sistema devolve ao app, não a RAM física total do console.
 

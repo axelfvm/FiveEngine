@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import zipfile
+import struct
 import argparse
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,14 @@ def run(name, *args):
     env = dict(os.environ, VITASDK=str(SDK), PATH=str(SDK/'bin')+os.pathsep+os.environ['PATH'])
     suffix = '.exe' if os.name == 'nt' else ''
     subprocess.run([str(SDK/'bin'/(name+suffix)), *map(str,args)], cwd=ROOT, env=env, check=True)
+
+def packaged_version(sfo):
+    keys, data, count = struct.unpack_from('<III', sfo, 8)
+    for i in range(count):
+        key, _, length, _, offset = struct.unpack_from('<HHIII', sfo, 20 + 16*i)
+        if sfo.startswith(b'APP_VER\0', keys + key):
+            return sfo[data+offset:data+offset+length].rstrip(b'\0').decode('ascii')
+    raise ValueError('Missing APP_VER in packaged param.sfo')
 
 def effects_program():
     # Keep the normal engine shader archive independent of the diagnostic build.
@@ -56,7 +65,7 @@ def main():
     if not (SDK/'arm-vita-eabi/include/vita2d.h').is_file():
         raise SystemExit('Set VITASDK to a VitaSDK installation containing libvita2d.')
     OUT.mkdir(exist_ok=True)
-    entry=ROOT/'examples/sandbox.c';title='FiveEngine Sandbox';title_id='FIVEN0001';version='00.02';package_assets={};app_flags=[]
+    entry=ROOT/'examples/sandbox.c';title='FiveEngine Sandbox';title_id='FIVEN0001';app_version='00.02';package_assets={};app_flags=[]
     if args.benchmark=='district':
         from district_fixture import generate
         entry=ROOT/'examples/district.c';app_flags=['-I'+str(OUT)]
@@ -102,10 +111,10 @@ def main():
         cooked,project=cook(args.project,OUT/'content');application=project.get('application',{})
         base=args.project.resolve().parent;entry=(base/application.get('entry','main.c')).resolve()
         if not entry.is_relative_to(base) or not entry.is_file():raise ValueError('Application entry must be inside the project directory')
-        title=application.get('title','FiveEngine Project');title_id=application.get('title_id','FIVEN0001');version=application.get('version','00.01')
+        title=application.get('title','FiveEngine Project');title_id=application.get('title_id','FIVEN0001');app_version=application.get('version','00.01')
         app_flags=['-DFIVE_PROJECT_FPS='+str(project.get('fps',60))]
         import re
-        if not re.fullmatch(r'[A-Z0-9]{9}',title_id) or not re.fullmatch(r'\d{2}\.\d{2}',version):raise ValueError('Invalid title id/version')
+        if not re.fullmatch(r'[A-Z0-9]{9}',title_id) or not re.fullmatch(r'\d{2}\.\d{2}',app_version):raise ValueError('Invalid title id/version')
         package_assets={name:OUT/'content'/name for name in cooked['files']}
     else:
         plane=OUT/'plane.f5m';plane.write_bytes(convert(ROOT/'examples/plane.obj'))
@@ -141,17 +150,19 @@ def main():
     # ATTRIBUTE2=12 requests the expanded application memory budget.
     extended=not args.standard_memory and (not args.project or bool(application.get('extended_memory',True)))
     memory_flags=['-d','ATTRIBUTE2=12'] if extended else []
-    run('vita-mksfoex','-s','TITLE_ID='+title_id,'-s','APP_VER='+version,'-s','STITLE=FiveEngine',*memory_flags,title,sfo)
+    run('vita-mksfoex','-s','TITLE_ID='+title_id,'-s','APP_VER='+app_version,'-s','STITLE=FiveEngine',*memory_flags,title,sfo)
     # Independent sample geometry. Applications may instead select an external root.
     target=PACKAGE
     asset_args=[]
     for name,path in sorted(package_assets.items()):asset_args+=['-a',str(path)+'='+name]
     run('vita-pack-vpk','-s',sfo,'-b',eboot,*asset_args,target)
     with zipfile.ZipFile(target) as archive:
+        actual=packaged_version(archive.read('sce_sys/param.sfo'))
+        if actual!=app_version:raise ValueError(f'Packaged APP_VER {actual!r} differs from {app_version!r}')
         assert archive.testzip() is None
         assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo',*package_assets}
     report=dict(vpk=str(target),sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                external_data_required=args.demo_stdin,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects,demo_stdin=args.demo_stdin,extended_memory=extended,config='release' if args.release else 'debug',version=version)
+                external_data_required=args.demo_stdin,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects,demo_stdin=args.demo_stdin,extended_memory=extended,config='release' if args.release else 'debug',version=version,app_version=app_version)
     (OUT/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
 
