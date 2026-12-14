@@ -45,6 +45,7 @@ def main():
     parser.add_argument('--demo-stdin',action='store_true',help='Read a framed DEMO1 district from stdin')
     parser.add_argument('--effects',action='store_true')
     parser.add_argument('--standard-memory',action='store_true',help='Do not request the expanded application memory budget')
+    parser.add_argument('--release',action='store_true',help='Release build: no debug stamp by default, no debug symbols')
     args=parser.parse_args()
     if args.demo_stdin and (args.benchmark!='district' or args.effects):parser.error('Use --benchmark district without effects')
     if args.effects and args.benchmark!='district':parser.error('--effects requires district')
@@ -111,11 +112,18 @@ def main():
         assert plane.stat().st_size==156,'Update sample cell descriptor after changing geometry'
         package_assets={'models/plane.f5m':plane}
     package_assets.update({'licenses/FiveEngine.txt':ROOT/'LICENSE','licenses/libvita2d.txt':ROOT/'licenses/libvita2d.txt'})
+    # Build identity: commit plus -dirty for uncommitted sources; debug or release.
+    def git(*a):
+        r=subprocess.run(['git',*a],cwd=ROOT,capture_output=True,text=True)
+        return r.stdout.strip() if r.returncode==0 else ''
+    version=(git('rev-parse','--short','HEAD') or 'dev')+('-dirty' if git('status','--porcelain','--untracked-files=no') else '')
+    build_flags=['-DFIVE_BUILD_VERSION="'+version+'"','-DFIVE_BUILD_RELEASE='+('1' if args.release else '0')]
+    if not args.release:build_flags.append('-g')
     objects=[]
     sources=SOURCES+['src/vita/draw_worker.c','src/five_jobs.c','src/five_mipmap.c','src/vita/five_jobs_vita.c','src/five_bundle.c','src/vita/bundle_io.c','src/five_city.c','src/five_terrain.c','src/vita/five_cells.c','src/five_environment.c','src/five_content.c','src/vita/five_project.c','src/vita/project_io.c','src/five_behavior.c','src/five_standard_behaviors.c']
     for source in sources:
         obj=OUT/(Path(source).stem+'.o')
-        run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',
+        run('arm-vita-eabi-gcc','-std=c11','-O2','-ffunction-sections','-fdata-sections',*build_flags,
             '-Iinclude','-Isrc',*(['-DFIVE_FRAME_SLOTS=3'] if args.benchmark=='triple' else []),'-c',source,'-o',obj)
         objects.append(obj)
     library=OUT/'libfive.a'
@@ -125,7 +133,7 @@ def main():
     elf=OUT/'sandbox.elf';velf=OUT/'sandbox.velf';eboot=OUT/'eboot.bin';sfo=OUT/'param.sfo'
     libraries=['vita2d','SceGxm_stub','SceDisplay_stub','SceCtrl_stub','SceSysmodule_stub',
                'SceNet_stub','SceAudio_stub','SceCommonDialog_stub','SceAppMgr_stub','SceIofilemgr_stub','ScePgf_stub','ScePvf_stub','png16','jpeg','z','m']
-    run('arm-vita-eabi-gcc','-O2','-Wl,-q','-Wl,--gc-sections','-Iinclude',
+    run('arm-vita-eabi-gcc','-O2','-Wl,-q','-Wl,--gc-sections','-Iinclude',*build_flags,
         *app_flags,entry,library,*['-Wl,--wrap='+w for w in WRAPS],
         *['-l'+name for name in libraries],'-o',elf)
     run('vita-elf-create',elf,velf)
@@ -143,7 +151,7 @@ def main():
         assert archive.testzip() is None
         assert set(archive.namelist())=={'eboot.bin','sce_sys/param.sfo',*package_assets}
     report=dict(vpk=str(target),sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                external_data_required=args.demo_stdin,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects,demo_stdin=args.demo_stdin,extended_memory=extended)
+                external_data_required=args.demo_stdin,hardware_tested=False,title_id=title_id,project=bool(args.project),benchmark=args.benchmark,effects=args.effects,demo_stdin=args.demo_stdin,extended_memory=extended,config='release' if args.release else 'debug',version=version)
     (OUT/'build-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
 

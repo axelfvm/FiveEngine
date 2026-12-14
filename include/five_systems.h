@@ -47,6 +47,17 @@ typedef struct {FiveVec3 direction;float ambient[3],color[3];} FiveLighting;
 FiveTexture five_texture_bc(unsigned width,unsigned height,unsigned dxt,const void *blocks,unsigned bytes);
 FiveMesh five_surface_compact(const FiveSurfaceVertex *vertices,unsigned count,const uint16_t *indices,unsigned index_count);
 FiveTexture five_texture_rgba(unsigned width,unsigned height,const uint32_t *pixels);
+/* Build and runtime information, for menus, logs or a custom HUD.
+ * version: build identifier (commit, "-dirty" for uncommitted sources).
+ * release: 1 for release builds. core3: 1 when the optional fourth core is
+ * active (CapUnlocker plugin). main_pinned: presenting thread on core 0.
+ * overlay: debug stamp currently shown. */
+typedef struct {const char *version;int release,core3,main_pinned,overlay;} FiveRuntimeInfo;
+FiveRuntimeInfo five_runtime_info(void);
+/* Small debug stamp in the lower-right corner, drawn over everything:
+ * version, build type, core 3 state and FPS. On by default in debug builds,
+ * off in release builds. */
+void five_debug_overlay(int enabled);
 /* Mipmaps: power-of-two RGBA and PNG textures with sides of at least 8 pixels
  * get a full chain (down to 4 pixels) and trilinear filtering. Enabled by
  * default; the setting applies to textures created afterwards. BC textures

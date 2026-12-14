@@ -40,7 +40,7 @@ int five_audio_start(void){
     if(thread>=0||!five_runtime_ready()||five_runtime_drawing())return 0;
     port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,AUDIO_FRAMES,48000,SCE_AUDIO_OUT_MODE_STEREO);if(port<0)return 0;
     memset(&mixer,0,sizeof mixer);atomic_store(&head,0);atomic_store(&tail,0);atomic_store(&quit,0);atomic_store(&ack,0);atomic_store(&blocks,0);atomic_store(&active,0);atomic_store(&dropped,0);atomic_store(&underruns,0);sequence=0;atomic_store(&alive,1);
-    thread=sceKernelCreateThread("FiveAudio",audio_worker,0x10000101,32768,0,SCE_KERNEL_CPU_MASK_USER_1|SCE_KERNEL_CPU_MASK_USER_2,NULL);
+    thread=sceKernelCreateThread("FiveAudio",audio_worker,0x10000101,32768,0,five_cores_support_mask(),NULL);
     if(thread<0||sceKernelStartThread(thread,0,NULL)<0){if(thread>=0)sceKernelDeleteThread(thread);thread=-1;sceAudioOutReleasePort(port);port=-1;return 0;}return 1;
 }
 FiveSound five_sound_create(const int16_t *pcm,unsigned frames,unsigned channels){

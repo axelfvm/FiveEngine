@@ -27,7 +27,9 @@ VITASDK; no Windows, o builder tambem reconhece ../Tools/vitasdk.
 python -B tools/build.py
 ```
 
-Saidas: `build/libfive.a` e o pacote temporario `build/sandbox.vpk`.
+Use `--release` para o build de release; sem a opcao, o build e de debug,
+com selo de versao no canto da tela. Saidas: `build/libfive.a` e o pacote
+temporario `build/sandbox.vpk`.
 Title ID padrao: FIVEN0001. O pacote inclui executavel, metadados, avisos de
 licenca e conteudo do exemplo selecionado; remova-o depois dos testes.
 Shaders compilados sao verificados por hash; regeneracao exige compilador

@@ -40,6 +40,33 @@ aceita pelo sistema. A telemetria mostra `cores_main`, `cores_jobs`, `cores_stre
 `cores_audio`: máscaras de bits dos núcleos em que cada thread rodou desde a
 amostra anterior (bit 0 = núcleo 0). O Vita3K não reproduz núcleos reais.
 
+### Quarto núcleo (CapUnlocker)
+
+Na inicialização, `five_run` tenta rodar uma thread de teste no núcleo 3,
+normalmente reservado ao sistema. Ele só é considerado ativo se a thread
+realmente rodar ali, o que exige o plugin de kernel CapUnlocker instalado no
+console. Ativo, streaming, áudio e telemetria passam a usar o núcleo 3,
+deixando os núcleos 1 e 2 só para as tarefas; sem o plugin, nada muda. O
+núcleo 3 é compartilhado com o sistema operacional, por isso recebe apenas
+trabalho que tolera atraso. O estado aparece em `five_runtime_info().core3`, no
+campo `core3` da telemetria e no selo de debug. O Vita3K sempre informa
+desativado.
+
+### Builds de release e debug
+
+`python -B tools/build.py` gera o build de debug: selo de debug ligado por
+padrão e símbolos de depuração (`-g`). `--release` gera o de release, com o
+selo desligado por padrão. Os dois usam as mesmas otimizações. A versão é o
+commit atual, com `-dirty` quando há fontes alterados sem commit; o
+`build-report.json` registra `config` e `version`, e a telemetria `release` e
+`build`.
+
+O selo fica no canto inferior direito, em letras pequenas sobre tudo: versão,
+tipo de build, estado do núcleo 3 e FPS. `five_debug_overlay(0)` o desliga e
+`five_debug_overlay(1)` o liga, em qualquer tipo de build.
+`five_runtime_info()` devolve versão, tipo de build, núcleo 3, fixação da
+thread principal e estado do selo, para exibir em menus ou registrar.
+
 ### Memória expandida
 
 Os pacotes gerados por `tools/build.py` pedem ao sistema o orçamento expandido

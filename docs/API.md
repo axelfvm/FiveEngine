@@ -80,6 +80,8 @@ orçamento de memória das texturas.
 
 | Função | Contrato |
 | --- | --- |
+| `five_runtime_info` | Versão, tipo de build (release), núcleo 3 ativo, thread principal fixa e estado do selo de debug |
+| `five_debug_overlay` | Liga ou desliga o selo de debug no canto inferior direito; padrão ligado no debug e desligado no release |
 | `five_texture_mipmaps` | Liga (padrão) ou desliga a cadeia de mipmaps das texturas RGBA e PNG criadas depois |
 | `five_texture_memory` | Bytes, arredondados à página, que uma textura RGBA desse tamanho ocupa com a configuração atual |
 | `five_material_create` | Copia FiveMaterialDesc, retém textura e retorna FiveMaterial |

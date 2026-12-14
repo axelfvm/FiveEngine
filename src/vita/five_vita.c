@@ -146,9 +146,39 @@ int sceKernelChangeThreadCpuAffinityMask(SceUID thid,int mask);
  * on cores 1 and 2. 1 when pinned, 0 when the system refused. */
 static int main_pinned;
 int five_runtime_main_pinned(void){return main_pinned;}
+#ifndef FIVE_BUILD_VERSION
+#define FIVE_BUILD_VERSION "dev"
+#endif
+#ifndef FIVE_BUILD_RELEASE
+#define FIVE_BUILD_RELEASE 0
+#endif
+/* Debug stamp: lazily loaded system font, text refreshed twice a second. */
+static int overlay_enabled=!FIVE_BUILD_RELEASE;
+static vita2d_pgf *overlay_font;
+static char overlay_text[128];
+static uint64_t overlay_stamp;
+FiveRuntimeInfo five_runtime_info(void){
+    return (FiveRuntimeInfo){FIVE_BUILD_VERSION,FIVE_BUILD_RELEASE,five_cores_core3(),main_pinned,overlay_enabled};
+}
+void five_debug_overlay(int enabled){overlay_enabled=enabled!=0;}
+static void overlay_draw(void){
+    if(!overlay_enabled)return;
+    if(!overlay_font&&!(overlay_font=vita2d_load_default_pgf())){overlay_enabled=0;return;}
+    uint64_t now=sceKernelGetProcessTimeWide();
+    if(!overlay_text[0]||now-overlay_stamp>=500000){
+        overlay_stamp=now;
+        snprintf(overlay_text,sizeof overlay_text,"FiveEngine %s %s | core3 %s | %.0f fps",
+                 FIVE_BUILD_VERSION,FIVE_BUILD_RELEASE?"release":"debug",five_cores_core3()?"on":"off",stats.fps);
+    }
+    const float scale=.6f;
+    int x=960-6-vita2d_pgf_text_width(overlay_font,scale,overlay_text),y=544-7;
+    vita2d_pgf_draw_text(overlay_font,x+1,y+1,RGBA8(0,0,0,200),scale,overlay_text);
+    vita2d_pgf_draw_text(overlay_font,x,y,RGBA8(255,255,255,230),scale,overlay_text);
+}
 int five_run(const FiveConfig *settings,const FiveApplication *app){
     if(initialized||!settings||!app||!app->draw||!settings->data_root||(settings->fps&&settings->fps!=30&&settings->fps!=60)||!isfinite(settings->deadzone)||settings->deadzone<0||settings->deadzone>=1)return 1;
     main_pinned=sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_0)>=0;
+    five_cores_detect3();
     config=*settings;stats=(FiveStats){0};if(vita2d_init_advanced(2*1024*1024)<0)return 2;
     initialized=running=1;vita2d_set_vblank_wait(config.fps!=0);vita2d_set_clear_color(config.clear_color);sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     int loaded=!app->load||app->load(app->user),result=loaded?0:3;
@@ -188,6 +218,7 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
             vita2d_start_drawing();post_screen_state();post_present(resolved);
         }
         if(post_overlay){post_screen_state();drawing=1;post_overlay(post_overlay_user);drawing=0;}
+        if(overlay_enabled){post_screen_state();overlay_draw();}
         frame_buffers_arm_end();vita2d_end_drawing();frame_buffers_finish();uint64_t submitted=sceKernelGetProcessTimeWide();
         render_us+=submitted-before;submissions+=submitted-ready;
         vita2d_swap_buffers();if(config.fps==30)sceDisplayWaitVblankStart();frames++;stats.frames++;
@@ -209,5 +240,6 @@ int five_run(const FiveConfig *settings,const FiveApplication *app){
         if(meshes[i].vertices)five_mesh_destroy((meshes[i].generation<<8)|(i+1));
         if(textures[i].texture)five_texture_destroy((textures[i].generation<<8)|(i+1));
     }
+    if(overlay_font){vita2d_wait_rendering_done();vita2d_free_pgf(overlay_font);overlay_font=NULL;overlay_text[0]=0;}
     frame_buffers_shutdown();vita2d_fini();initialized=running=0;return result;
 }

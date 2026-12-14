@@ -12,6 +12,26 @@ void five_cores_note(unsigned role){
     if(role<FIVE_CORE_ROLES&&cpu>=0&&cpu<32)atomic_fetch_or(core_masks+role,1u<<cpu);
 }
 unsigned five_cores_take(unsigned role){return role<FIVE_CORE_ROLES?atomic_exchange(core_masks+role,0):0;}
+static int core3=-1;
+static volatile int probe_cpu=-1;
+static int probe(SceSize size,void *args){(void)size;(void)args;probe_cpu=sceKernelGetCpuId();return 0;}
+int five_cores_detect3(void){
+    if(core3>=0)return core3;
+    core3=0;
+    SceUID t=sceKernelCreateThread("FiveCore3",probe,0x10000100,4096,0,SCE_KERNEL_CPU_MASK_SYSTEM,NULL);
+    if(t<0)return core3;
+    if(sceKernelStartThread(t,0,NULL)>=0){
+        SceUInt timeout=200000;
+        /* Active only when the probe really ran on CPU3. */
+        if(sceKernelWaitThreadEnd(t,NULL,&timeout)>=0)core3=probe_cpu==3;
+    }
+    sceKernelDeleteThread(t);
+    return core3;
+}
+int five_cores_core3(void){return core3==1;}
+int five_cores_support_mask(void){
+    return core3==1?SCE_KERNEL_CPU_MASK_SYSTEM:(SCE_KERNEL_CPU_MASK_USER_1|SCE_KERNEL_CPU_MASK_USER_2);
+}
 
 enum {WORKERS=2};
 static SceUID threads[WORKERS],wake=-1;
